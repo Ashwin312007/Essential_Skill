@@ -1,132 +1,187 @@
 ---
 name: Essential_Skill
-description: Core behavioral guidelines requiring doc_manager_skill on every task, plans that assign separate execution tasks to at least four distinct subagents, strict user plan approval, cross-platform skill discovery, task-based Gemini model selection, execution audits, and automated Git workflows.
+description: Master AI orchestrator skill that runs the main agent as a pure control plane. Enforces mandatory doc_manager_skill hooks, read-only skill discovery, per-worker skill and Gemini model routing, Wave DAG decomposition with strict file write-locks, explicit user plan approval, isolated multi-subagent execution, bounded failure recovery, LLM Council audits, and safe Git synchronization.
 ---
 
-# Essential Skill
+# Essential Skill (Orchestrator)
 
-This skill defines the complete operational lifecycle for workspace tasks: mandatory use of `doc_manager_skill`, plans that allocate separate execution work to at least four distinct subagents, explicit user plan authorization, cross-platform skill discovery, task-based Gemini model selection, coordinated subagent execution, result audits, and safe Git workflows.
-
----
-
-## 💬 Communication & Format Standards
-
-- **TUI (Chat Window Output)**: Must strictly use **Caveman Language** (terse, telegraphic, ultra-compressed, direct receipts, zero fluff). Keep responses short to save context window tokens.
-- **Artifacts**: Detailed, structured, comprehensive Markdown documents providing full architectural and operational context.
+This skill turns the main agent into a **Control-Plane Orchestrator**. The main agent plans, routes skills and models, manages shared state, dispatches isolated worker subagents, resolves interface conflicts, verifies results empirically, and handles Git. It never silently absorbs worker implementation tasks.
 
 ---
 
-## 📌 Mandatory Core Rules (Basic Skills Integration)
+## Communication Standards
 
-### Rule 1: Planning, Approval Gate & Rejection Handling
-- **Always plan before modifying any files.**
-- Construct a structured plan as an **Artifact** detailing objectives, complexity level, recommended model tiers, and step-by-step tasks.
-- Set `RequestFeedback: true` on the artifact metadata.
-- **STRICT APPROVAL GATE**: **Do NOT modify files or execute code until the user explicitly approves the Plan Artifact.**
-- **Repeated Rejection Guard**: If the user rejects the plan artifact **2 consecutive times**, stop automated plan generation. Ask the user in TUI text to provide exact requirements, preferred design, or step-by-step instructions directly.
-- **Mandatory `doc_manager_skill`**: Before planning any task, locate and read `doc_manager_skill/SKILL.md` (use the installed skill path if it is not in the workspace). Run its `context` command and inspect the result. Run `validate` when the workspace already has a harness. If the harness is missing, include `doc_manager.py init` in the plan and run it only after approval; never create harness files before approval. After approval, run `init` if needed, then `validate`, `context`, and `discover`. Use `doc_manager.py check` before every side effect and run the configured `PostToolUse` hook after each edit or command. Run `validate` again before completion. If `doc_manager_skill` or its runtime is unavailable, stop and ask the user; do not bypass it or substitute another workflow.
-
-### Rule 2: No Assumptions
-- **Make no assumptions.**
-- If any requirement, design decision, architectural option, or detail is ambiguous, ask the user directly to clarify before drafting the plan.
-
-### Rule 3: Simplicity Over Over-Engineering
-- **Keep the project simple.**
-- Avoid unrequested abstractions, unnecessary future-proofing, or adding extra libraries unless explicitly instructed by the user.
-
-### Rule 4: Minimize Scope & Contained Edits
-- **Do not make changes to adjacent or unrelated files.**
-- Keep edits localized exclusively to the files directly required for the task. Do not touch or refactor surrounding files without explicit permission.
-
-### Rule 5: Goal Definition & Empirical Verification
-- **Define clear, measurable goals** in the plan.
-- **Gather empirical runtime verification** (running builds, tests, or validation commands) demonstrating clean success before declaring work complete.
-
-### Rule 6: Tool & Service Unavailability Fallback
-- If any required subagent tool is offline or fewer than four distinct execution subagents can be launched, immediately alert the user and stop; do not replace them with role prompts in one agent or assign all implementation work to the main agent.
-- If the LLM Council or another optional review service is unavailable, alert the user and follow the approved fallback process.
-- Do NOT silently skip mandatory verification steps or enter retry loops.
+- **TUI (Chat Window Output)**: Strictly use **Caveman Language** (terse, telegraphic, ultra-compressed, direct receipts, zero fluff) to minimize context token burn.
+- **Artifacts**: Detailed, structured Markdown containing the full Plan DAG, Worker Contracts, Verification Receipts, and Audit Reports.
 
 ---
 
-## Phase 1: Planning with Claude, LLM Council & Fast-Track Exception
+## Control-Plane Invariants
 
-### Rule 7: Planning & LLM Council Pre-Review
-- **Analyze & Plan**: Use Claude model capabilities to inspect codebase, evaluate complexity, and construct execution steps.
-- **Plan Must Allocate Execution Work to Four Subagents**: Before presenting the plan, decompose the approved scope into at least **four distinct, non-overlapping work packages** and assign each package to a different subagent instance. The plan must explicitly show, for every subagent: its role/name, exact task, files or components it owns, expected deliverable, dependencies, and verification responsibility. These are execution assignments, not planning/review personas. Examples include implementation of separate components, tests, documentation, integration, or a focused verification task, chosen to fit the actual project. Do not invent unnecessary code changes just to create assignments; use meaningful independent deliverables. The main agent coordinates, resolves interfaces, integrates the results, and checks completion; it must not silently perform all work itself. Four roles/prompts handled by one agent do not count.
-- **Plan Review**: Use the LLM Council (`council-chairman` or reviewer subagent) for one critique pass when available. This optional review does not replace the four execution assignments.
-- **Token & Cost Guard**: Cap Council reviews to **max 1 pass** per phase. Multi-pass reviews are forbidden unless explicitly requested by the user.
-- **⚡ Fast-Track Exception for Tiny Tasks**:
-  - **Condition**: Task complexity is **Low**, targets **1 single file**, and modifies **<5 lines**.
-  - **Action**: Skip only the optional Pre-Plan Council Review and Post-Execution Audit. The plan must still assign four distinct execution subagents, and the mandatory `doc_manager_skill` workflow still applies. Present the assignments for approval, then execute.
+1. **Pure Orchestrator Separation**: Main agent coordinates, integrates, and verifies. Distinct subagent instances execute work packages. Never simulate multiple workers via role prompts inside one agent.
+2. **No Assumptions**: If requirements, interfaces, or design choices are ambiguous, stop and ask the user in TUI before drafting the plan.
+3. **Strict Approval Gate & 2x Rejection Guard**: Never mutate files or execute workspace changes before explicit user approval of the Plan Artifact (`RequestFeedback: true`). After **2 consecutive plan rejections**, stop auto-planning and ask the user directly in TUI for exact requirements or steps.
+4. **Mandatory `doc_manager_skill` Harness**:
+   - **Pre-Plan**: Locate and read `doc_manager_skill/SKILL.md` (use installed skill path if absent from workspace). Run `context` and inspect output. Run `validate` if a harness exists. If missing, include `doc_manager.py init` in the Plan Artifact and never create harness files pre-approval.
+   - **Post-Approval**: Run `init` (if planned), then `validate`, `context`, and `discover`.
+   - **During Execution**: Run `doc_manager.py check` before every side effect and execute the configured `PostToolUse` hook after every edit or command.
+   - **Pre-Completion**: Run `validate` again before Phase 5.
+   - **Hard Stop**: If `doc_manager_skill` or its runtime is unavailable, alert the user and stop. Never bypass or substitute it.
+5. **Simplicity & Contained Scope**: Avoid unrequested abstractions or extra dependencies. Touch only files explicitly assigned in the approved Plan Artifact.
+6. **Empirical Verification**: Every worker deliverable and final integration must include runnable verification proof (builds, tests, linters, or validation commands).
+7. **Fail-Closed Availability**:
+   - Required worker runtime offline or unable to launch required distinct subagents -> alert user and stop immediately.
+   - Optional service (`council-chairman`) offline -> alert user and follow approved fallback. Never enter silent retry loops.
 
 ---
 
-## Phase 2: Skill Discovery & Gemini Model Selection
+## Phase 0: Intake, Context Sync & Skill Discovery
 
-### Rule 8: Mandatory Cross-Platform Skill Activation
-Once the plan artifact is approved, immediately run `doc_manager.py discover` and Skill Finder using cross-platform paths. `doc_manager_skill` is mandatory on every task; other matched skills are activated as applicable:
+Before planning, gather read-only workspace state so routing decisions are grounded in facts:
 
-#### Step 1: Execute Skill Finder (Cross-Platform)
-Run skill discovery script dynamically based on OS:
+1. Run `doc_manager_skill` pre-plan commands (`context`, and `validate` if harness exists).
+2. Run cross-platform Skill Finder to discover available domain skills:
+
 ```powershell
 # Windows PowerShell
 python "$env:USERPROFILE\.gemini\config\skills\Essential_Skill\scripts\find_skills.py"
 ```
+
 ```bash
 # Linux / macOS Bash
 python "$HOME/.gemini/config/skills/Essential_Skill/scripts/find_skills.py"
 ```
-*(Or target a specific workspace path)*:
+
+*(Optional explicit workspace target)*:
+
 ```powershell
 python "$env:USERPROFILE\.gemini\config\skills\Essential_Skill\scripts\find_skills.py" "C:\path\to\workspace"
 ```
 
-#### Step 2: Read and Activate Matched Skills
-1. Review output from `find_skills.py`.
-2. Inspect every matched skill's `SKILL.md` via `view_file`.
-3. Activate its specific rules and standards right from the start of execution.
+3. Inspect matched skills' `SKILL.md` files via `view_file` so their constraints are mapped directly to worker assignments during Phase 1.
 
-### Rule 9: Gemini Model Selection Based on Work Complexity
-Determine the appropriate Gemini model tier for subagent execution based on task complexity:
+---
 
-| Task Complexity | Work Type | Selected Gemini Model Tier |
+## Phase 1: Task Classification, DAG Routing & Plan Artifact
+
+Use Claude planning capabilities to inspect the codebase, classify complexity, and build a **Wave DAG**.
+
+### 1.1 Execution Topology Routing
+
+| Topology | Trigger Condition | Worker Pool & Rules |
 | :--- | :--- | :--- |
-| **Low** | Simple file edits, typos, quick lookups, basic single-file fixes | `flash_lite` or `flash` |
-| **Medium** | Feature implementation, component scaffolding, API integration | `flash` or `inherit` |
-| **High** | Architectural refactoring, multi-file changes, deep debugging, complex reasoning | `pro` or `inherit` |
+| **Standard / Complex (Wave DAG)** | Multi-file changes, new features, refactors, or Medium/High complexity | Decompose into **at least 4 distinct, non-overlapping work packages** across separate subagent instances (e.g., Core Module, Secondary/Wiring, Tests/Verification, Docs/Harness). Group independent packages into parallel **Waves**; sequence dependent packages across waves. |
+| **Fast-Track** | Low complexity, **1 single file**, and **<5 lines** modified | Skip optional Pre-Plan Council Critique and Post-Execution Council Audit. Mandatory `doc_manager_skill` lifecycle and explicit approval gate still apply. Assign minimal non-overlapping worker(s) without inventing fake edits. |
+
+*Note: Never invent unnecessary code edits just to pad worker counts. Use meaningful independent deliverables (implementation, targeted tests, documentation/harness updates, focused verification).*
+
+### 1.2 Per-Worker Gemini Model Tier Selection
+
+Route **each DAG node independently** so expensive reasoning is spent only where needed:
+
+| Node Complexity | Work Type | Gemini Model Tier |
+| :--- | :--- | :--- |
+| **Low** | Small edits, typos, docs, harness updates, simple lookups | `flash_lite` or `flash` |
+| **Medium** | Feature modules, component scaffolding, API wiring, unit tests | `flash` or `inherit` |
+| **High** | Architecture refactoring, complex debugging, cross-module integration | `pro` or `inherit` |
+
+### 1.3 Skill-to-Worker Routing
+
+Do not dump every discovered skill into every subagent. Attach only the domain-matched skill rules to the specific worker owning that domain (plus `doc_manager_skill` check/hook constraints where side effects occur).
+
+### 1.4 Required Plan Artifact Schema
+
+Create a Plan Artifact with `RequestFeedback: true` containing:
+
+1. **Objective & Measurable Goals**: Concrete success criteria and final end-to-end verification command(s).
+2. **Complexity, Topology & Scope Lock**: Explicit list of allowed files (and out-of-bounds areas).
+3. **Harness & Skill Routing Table**: `doc_manager_skill` actions (`init` if needed) + matched skills mapped to workers.
+4. **Wave DAG & Worker Contracts**: For every worker node, specify:
+   - `Worker ID & Role`
+   - `Wave` (parallel group number)
+   - `Model Tier` (`flash_lite`, `flash`, `pro`, `inherit`)
+   - `Assigned Skills`
+   - `Owned Files (Write Lock)` (strictly non-overlapping within a wave)
+   - `Dependencies` (upstream Worker IDs)
+   - `Exact Task & Expected Deliverable`
+   - `Verification Command`
+5. **Pre-Plan Council Critique (Optional, Non-Fast-Track)**: Run **max 1 pass** with `council-chairman` or reviewer subagent before presenting the plan to the user.
 
 ---
 
-## Phase 3: Subagent Execution & Verification
+## Phase 2: Approval Gate & Environment Activation
 
-### Rule 10: Mandatory Four-Subagent Execution
-- After the user approves the plan, launch at least four **distinct Gemini subagent instances** (`invoke_subagent` / `define_subagent`) and give each the exact execution assignment listed in the plan.
-- Each subagent must perform its assigned work and return its deliverable plus verification evidence. They are workers, not merely planners or reviewers. Keep ownership non-overlapping; coordinate shared interfaces through the main agent.
-- The main agent coordinates the workers, integrates their deliverables, handles cross-task conflicts, and performs final end-to-end verification. It must not replace the four workers by doing all implementation itself.
-- Never count four role prompts to one agent, four planning-only agents, or one worker plus three reviewers as satisfying this rule. If four distinct execution agents cannot be run, stop and ask the user rather than continuing with fewer.
-- Verify all target goals empirically (builds, tests, or scripts).
-
----
-
-## Phase 4: LLM Council Post-Execution Audit & Remediation Loop
-
-### Rule 11: LLM Council Post-Audit & Remediation
-- **Post-Execution Audit**: Consult the **LLM Council** to audit completed work against initial goals, localized scope limits (Rule 4), and verification evidence (Rule 5).
-- **Token Guard**: Capped at **max 1 audit pass**.
-- **Audit Remediation Loop**: If Council Audit passes -> Proceed to Phase 5. If audit fails -> Loop back to Phase 3 (Execution) with specific findings to fix issues. *(Skipped for Fast-Track tasks)*.
+1. Present a terse Caveman TUI summary pointing to the Plan Artifact and wait for explicit approval.
+2. If rejected twice consecutively, trigger the **2x Rejection Guard** and request exact instructions in TUI.
+3. Upon approval, immediately execute:
+   - `doc_manager.py init` (only if included in the approved plan)
+   - `doc_manager.py validate`
+   - `doc_manager.py context`
+   - `doc_manager.py discover`
+   - Confirm all matched `SKILL.md` rules from `find_skills.py` are loaded for dispatch.
 
 ---
 
-## Phase 5: Automated Git Upload Workflow
+## Phase 3: Coordinated Wave Execution & State Handoff
 
-### Rule 12: Automated Git Upload & Synchronization
-1. **Repository Check**: Run `git rev-parse --is-inside-work-tree`. If not a git repo, prompt user or run `git init` if confirmed.
-2. **Status Verification**: Run `git status --short` to confirm only planned files are modified.
-3. **Explicit Staging**: Run `git add <file1> <file2>` (explicit file paths; no indiscriminate `git add .`).
-4. **Structured Commit**: Run `git commit -m "type(scope): concise description"` using Conventional Commit standards (`feat:`, `fix:`, `docs:`, `refactor:`).
+Execute the approved DAG one wave at a time via `invoke_subagent` / `define_subagent`.
+
+### 3.1 Worker Dispatch Packet (Context Slicing)
+
+Subagents start with clean context windows. Never pass the full conversation log. Send each worker a compact packet containing only:
+
+- Assigned task, measurable goal, and interface contract.
+- **Owned Files (Write Lock)** and read-only reference file paths.
+- Upstream wave outputs/receipts required as inputs.
+- Excerpted rules from its **Assigned Skills** + `doc_manager.py check` / `PostToolUse` requirements.
+- Exact empirical verification command to run before returning.
+
+### 3.2 Mandatory Worker Receipt Format
+
+Require every subagent to return a structured receipt:
+
+- **Status**: `PASS` or `BLOCKED`
+- **Files Modified**: Exact paths (must stay inside Write Lock)
+- **Summary**: Concise technical delta
+- **Verification Evidence**: Exact command run + pass/fail output
+- **Interface Notes / Blockers**: Any downstream contract changes or errors
+
+### 3.3 Bounded Failure Recovery & Escalation
+
+- **Verification Failure**: Re-dispatch the failed worker with the error receipt (**max 2 retries**). On retry 2, escalate model tier by one step (e.g., `flash` -> `pro`). If still failing, halt and escalate to user in TUI.
+- **Write-Lock Violation or Interface Conflict**: Pause dependent waves, revert or reconcile conflicting edits at the Orchestrator level, update the interface contract, and re-dispatch.
+- **Subagent Runtime Failure**: If the required distinct workers cannot launch, stop immediately and alert the user.
+
+### 3.4 Integration & End-to-End Verification
+
+After all waves pass:
+
+1. Verify all modified files stay strictly within the approved Scope Lock.
+2. Run final end-to-end build/test verification across integrated deliverables.
+3. Run `doc_manager.py validate` and confirm clean harness status.
+
+---
+
+## Phase 4: Post-Execution Audit & Remediation
+
+*(Skipped for Fast-Track tasks)*
+
+1. Submit the approved Plan Artifact, integrated diff summary, and empirical verification receipts to the **LLM Council** (`max 1 pass`).
+2. Audit checks: goal completion, localized scope compliance, and empirical verification validity.
+3. **Routing**:
+   - **PASS** -> Proceed to Phase 5.
+   - **FAIL** -> Run **max 1 targeted remediation wave** in Phase 3 addressing exact findings, re-verify, and re-check `doc_manager.py validate`. If remediation still fails, stop and escalate to user in TUI.
+
+---
+
+## Phase 5: Automated Git Synchronization
+
+1. **Repo Check**: Run `git rev-parse --is-inside-work-tree`. If not a repo, ask user before running `git init`.
+2. **Scope Audit**: Run `git status --short`. Confirm only approved plan files are modified. If unexpected files appear, stop and resolve before staging.
+3. **Explicit Staging**: Run `git add <file1> <file2>` with explicit paths (never `git add .`).
+4. **Conventional Commit**: Run `git commit -m "type(scope): concise description"` (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
 5. **Remote Push & Branch Guard**:
    - Run `git remote -v`.
-   - **Git Branch Guard**: Before performing initial `git push` on a newly initialized repository or unpushed branch, confirm the target branch name (e.g. `main`, `master`, `feature/xyz`) and remote URL with the user in TUI text.
-   - If branch is set: execute `git push -u origin <branch_name>`.
-   - If out of sync: execute `git pull --rebase origin <branch_name>`. If rebase conflicts occur, execute `git rebase --abort` and ask user for guidance.
+   - **Branch Guard**: Before the first `git push` on a newly initialized repo or unpushed branch, confirm target branch name and remote URL with the user in TUI.
+   - Push via `git push -u origin <branch_name>`.
+   - If remote is ahead, run `git pull --rebase origin <branch_name>`. On any rebase conflict, immediately run `git rebase --abort` and ask the user in TUI.
