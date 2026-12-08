@@ -5,11 +5,11 @@ Stores everything in <workspace>/.essential/ so the agent reads a compact summar
 instead of re-exploring the codebase every session.
 
 Commands:
-  init  [ws]                      create .essential/ with a MEMORY.md template
-  show  [ws] [--max N] [--path P] print memory + repo map (refreshes changed files only)
-  map   [ws] [--full]             rebuild the repo map (incremental unless --full)
-  note  [ws] SECTION TEXT         append one line to a MEMORY.md section
-  stale [ws]                      list files changed since the map was built
+  init  [--ws WS]                      create .essential/ with a MEMORY.md template
+  show  [--ws WS] [--max N] [--path P] print memory + repo map (refreshes changed files only)
+  map   [--ws WS] [--full]             rebuild the repo map (incremental unless --full)
+  note  [--ws WS] SECTION TEXT         append one line to a MEMORY.md section
+  stale [--ws WS]                      list files changed since the map was built
 """
 import argparse, hashlib, json, os, re, subprocess, sys
 
@@ -148,7 +148,7 @@ def cmd_init(ws):
     gi = p(ws, ".gitignore")
     if not os.path.exists(gi):
         with open(gi, "w", encoding="utf-8") as f:
-            f.write("map_cache.json\nrepo_map.md\n")   # MEMORY.md stays tracked so the team shares it
+            f.write("map_cache.json\nrepo_map.md\nplan.md\n")   # MEMORY.md stays tracked so the team shares it
     changed, n = build_map(ws, full=True)
     print(f"mapped  {n} files")
 
@@ -172,10 +172,11 @@ def cmd_show(ws, max_lines, path):
         rows = f.read().splitlines()
     header, body = rows[0], rows[1:]
     if path:
+        norm_path = path.replace("\\", "/").rstrip("/")
         keep, on = [], False
         for r in body:
             if not r.startswith("  "):
-                on = r.rstrip("/").startswith(path.rstrip("/")) or path in (".", "./")
+                on = r.rstrip("/").startswith(norm_path) or norm_path in (".", "")
             if on:
                 keep.append(r)
         body = keep
@@ -224,6 +225,8 @@ def cmd_stale(ws):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("init", "show", "map", "note", "stale"):

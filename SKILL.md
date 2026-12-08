@@ -41,7 +41,7 @@ This skill speaks in concepts. Use whichever tool your platform provides:
 | Concept | Claude Code | Gemini CLI / Antigravity | No support |
 | :--- | :--- | :--- | :--- |
 | Spawn worker | Agent / Task tool | `invoke_subagent` / `define_subagent` | Do the work inline, one package at a time |
-| Read file | Read | `view_file` | `cat` |
+| Read file | Read | `read_file` | `cat` |
 | Ask for plan approval | Plan mode / ask in chat | Artifact with `RequestFeedback: true` | Ask in chat |
 | Cheap model | haiku | flash-lite | default |
 | Standard model | sonnet | flash | default |
