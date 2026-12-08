@@ -47,6 +47,8 @@ This skill speaks in concepts. Use whichever tool your platform provides:
 | Standard model | sonnet | flash | default |
 | Strong model | opus | pro | default |
 | Project rules file | `CLAUDE.md` | `GEMINI.md` | `AGENTS.md` / README |
+| Use MCP tool | `mcp__<server>__<tool>` | `call_mcp_tool` / `read_resource` | CLI / skip |
+| Worker MCP access | Inherited / allowed tools | `define_subagent(EnableMCPTools: true)` | N/A |
 
 If the platform cannot spawn workers, run L tasks inline wave by wave and keep every other rule.
 
@@ -61,11 +63,11 @@ If the platform cannot spawn workers, run L tasks inline wave by wave and keep e
    It prints `.essential/MEMORY.md` (commands, architecture, gotchas, decisions) and a compact repo map (files, line counts, top-level symbols), re-scanning only files that changed. If it says no `.essential/` exists, run `context.py init` once (M/L only). For large repos, use `--path <dir>` to show only the area you're working in.
 2. Read the project rules file(s) (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`) if present. They override defaults here.
 3. Check state: `git status --short` and the current branch. Take build/test commands from memory; look them up only if memory lacks them.
-4. **Find relevant skills** (M/L): run the bundled finder from this skill's folder.
+4. **Find relevant skills, plugins & MCPs** (M/L): run the bundled finder from this skill's folder.
    ```bash
    python "<this-skill-dir>/scripts/find_skills.py" "<workspace>"
    ```
-   Read the `SKILL.md` of each match that is actually relevant. Ignore the rest.
+   It scans installed skills (including plugin-bundled skills), plugins, and configured MCP servers. Read the `SKILL.md` of relevant matches; for relevant MCP servers, read their `instructions.md` and only the needed tool `<tool>.json` schema(s). Ignore the rest.
 5. **Optional harness:** this repo bundles `doc_manager_skill/`. If the project has its harness set up, follow its rules: `context`/`validate` before planning, `check` before side effects, `validate` before finishing. If the harness or its runtime is absent, skip it and say so in one line; for M/L tasks you may propose `doc_manager.py init` in the plan. It never blocks the task.
 
 S tasks: skip steps 4-5, and skip step 1 if the target file is already known.
@@ -99,7 +101,7 @@ Write the plan, show it, and wait for approval.
 - Risks or open questions
 
 **L plan** adds:
-- **Waves and workers.** For each worker: `ID`, `Wave`, `Model tier`, `Assigned skills`, `Owned files` (no overlap within a wave), `Depends on`, `Task + deliverable`, `Verify command`.
+- **Waves and workers.** For each worker: `ID`, `Wave`, `Model tier`, `Assigned skills / plugins / MCPs`, `Owned files` (no overlap within a wave), `Depends on`, `Task + deliverable`, `Verify command`.
 - **Worker count = independent work packages that actually exist.** Usually 2-5. Never invent packages to hit a number.
 - **Budget:** max workers, max retries, whether a review pass runs.
 
@@ -122,7 +124,8 @@ Workers start with an empty context. Send only:
 - Task, success check, and interface contract
 - **Owned files** (write) and reference files (read-only)
 - Outputs from upstream workers that it needs
-- Excerpts of the relevant skill rules (not whole skills)
+- Excerpts of the relevant skill/plugin rules (not whole skills)
+- Allowed MCP server(s)/tool(s) (enable MCP access on the subagent when needed)
 - The verify command it must run before returning
 
 ### Worker receipt (what you require back)

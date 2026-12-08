@@ -31,7 +31,7 @@ Most "workflow" skills apply the same heavy process to every task. A typo fix en
 - **Safe Git.** Explicit staging, Conventional Commits, and **no push without your OK**.
 - **Project memory + repo map.** `scripts/context.py` keeps durable facts (commands, architecture, gotchas, decisions) and a compact symbol map in `.essential/`, so each session starts from a summary instead of re-reading the codebase.
 - **Token discipline.** Built-in rules: search before reading, slice files by line range, trim command output, lean worker packets, resume L tasks from a saved plan.
-- **Skill discovery.** `scripts/find_skills.py` scans your project and suggests relevant installed skills.
+- **Skills, plugins & MCP discovery.** `scripts/find_skills.py` scans your project and suggests matching installed skills (including plugin-bundled skills), plugins, and MCP servers.
 - **Portable.** A tool-mapping table translates each step to Claude Code, Gemini, or plain shell.
 
 ---
@@ -45,7 +45,7 @@ essential-skill/
 ├── LICENSE
 ├── scripts/
 │   ├── context.py            # Project memory + incremental repo map (.essential/)
-│   └── find_skills.py        # Scans a workspace and ranks matching installed skills
+│   └── find_skills.py        # Scans a workspace and ranks matching skills, plugins, and MCP servers
 └── doc_manager_skill/        # Optional bundled harness (rules, permission gates, hooks)
 ```
 
@@ -135,7 +135,7 @@ src/api/
 
 The agent reads this short summary (a few hundred tokens) instead of opening dozens of files. It updates `MEMORY.md` at the end of each M/L task. Standard library only, Python 3.8+, and it uses `git ls-files` when available so `.gitignore` is respected.
 
-### Skill finder
+### Skill, plugin & MCP finder
 
 ```bash
 # Linux / macOS
@@ -146,7 +146,7 @@ python ~/.claude/skills/essential-skill/scripts/find_skills.py /path/to/workspac
 python "$env:USERPROFILE\.claude\skills\essential-skill\scripts\find_skills.py" "C:\path\to\workspace"
 ```
 
-It detects your stack from project files (`package.json`, `Cargo.toml`, `pyproject.toml`, ...) and ranks the skills installed next to this one by keyword match.
+It detects your stack from project files (`package.json`, `Cargo.toml`, `pyproject.toml`, ...) and lists matching skills (including plugin-bundled skills), installed plugins, and configured MCP servers with their tools and `instructions.md` paths.
 
 ---
 
