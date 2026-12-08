@@ -40,6 +40,7 @@ Most "workflow" skills apply the same heavy process to every task. A typo fix en
 essential-skill/
 ├── SKILL.md              # The skill: rules, tiers, phases, formats
 ├── README.md
+├── LICENSE
 └── scripts/
     └── find_skills.py    # Scans a workspace and ranks matching installed skills
 ```
@@ -130,4 +131,4 @@ Issues and PRs are welcome, especially:
 
 ## 📄 License
 
-MIT. Add a `LICENSE` file to the repo root before publishing.
+Licensed under the [MIT License](LICENSE).
