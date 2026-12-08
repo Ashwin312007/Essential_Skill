@@ -27,8 +27,8 @@ You are the **orchestrator**. You size the task, plan only as much as the task n
 | Tier | Trigger | What runs |
 | :--- | :--- | :--- |
 | **S - Direct** | 1 file, small and obvious change, low risk | Discover (light) -> edit inline -> verify -> commit. No plan, no workers, no review. |
-| **M - Planned** | 2-5 files, or one file with real logic changes, one clear area | Discover -> short plan -> **approval** -> inline or **1 worker** -> verify -> commit. Review optional. |
-| **L - Orchestrated** | 6+ files, several areas, new feature or refactor, or high risk (auth, data, migrations, public API) | Discover -> full plan with waves -> **approval** -> **parallel workers** -> integrate -> verify -> **1 review pass** -> commit. |
+| **M - Planned** | 2-5 files, or one file with real logic changes, one clear area | Discover -> short plan -> **approval** -> inline or **1 worker** -> verify -> update memory -> commit. Review optional. |
+| **L - Orchestrated** | 6+ files, several areas, new feature or refactor, or high risk (auth, data, migrations, public API) | Discover -> full plan with waves -> **approval** -> **parallel workers** -> integrate -> verify -> **1 review pass** -> update memory -> commit. |
 
 When in doubt between two tiers, pick the lower one and say why. Upgrade if you discover more scope. Never downgrade to skip approval once a plan has been shown.
 
@@ -54,14 +54,37 @@ If the platform cannot spawn workers, run L tasks inline wave by wave and keep e
 
 ## Phase 1: Discover (read-only)
 
-1. Read the project rules file(s) (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`) if present. They override defaults here.
-2. Check state: `git status --short`, current branch, how to build and test (scripts in `package.json`, `Makefile`, `pyproject.toml`, etc.).
-3. **Find relevant skills** (M/L): run the bundled finder from this skill's folder.
+1. **Load memory first.** Before opening any source file, run:
+   ```bash
+   python "<this-skill-dir>/scripts/context.py" show --ws "<workspace>"
+   ```
+   It prints `.essential/MEMORY.md` (commands, architecture, gotchas, decisions) and a compact repo map (files, line counts, top-level symbols), re-scanning only files that changed. If it says no `.essential/` exists, run `context.py init` once (M/L only). For large repos, use `--path <dir>` to show only the area you're working in.
+2. Read the project rules file(s) (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`) if present. They override defaults here.
+3. Check state: `git status --short` and the current branch. Take build/test commands from memory; look them up only if memory lacks them.
+4. **Find relevant skills** (M/L): run the bundled finder from this skill's folder.
    ```bash
    python "<this-skill-dir>/scripts/find_skills.py" "<workspace>"
    ```
    Read the `SKILL.md` of each match that is actually relevant. Ignore the rest.
-4. **Optional harness:** if the project uses `doc_manager_skill` (or another doc/hook harness), follow its rules: `context`/`validate` before planning, `check` before side effects, `validate` before finishing. If it is not installed, skip it and say so in one line. It is never a hard requirement.
+5. **Optional harness:** this repo bundles `doc_manager_skill/`. If the project has its harness set up, follow its rules: `context`/`validate` before planning, `check` before side effects, `validate` before finishing. If the harness or its runtime is absent, skip it and say so in one line; for M/L tasks you may propose `doc_manager.py init` in the plan. It never blocks the task.
+
+S tasks: skip steps 4-5, and skip step 1 if the target file is already known.
+
+---
+
+## Token Discipline
+
+Tokens are a budget. Spend them on reasoning, not re-reading.
+
+- **Memory before exploration.** Read `context.py show` output first. Open a file only when the map says it matters.
+- **Search, then slice.** `grep`/search for the symbol, then read just the relevant line range. Never read whole large files or whole directories "to understand".
+- **Read each file once per task.** Don't re-read a file you already have unless it changed.
+- **Lean worker packets.** Send paths and line ranges, not file contents; send skill excerpts, not whole skills. Workers load what they need.
+- **Short receipts.** Worker receipts stay in the format below (no logs, no full diffs).
+- **Trim command output.** Pipe noisy output: `npm test 2>&1 | tail -40`, `pytest -q`, `cargo build 2>&1 | grep -E "error|warning" | head -30`. Show failures, not passing noise.
+- **Don't repeat.** Don't restate the plan, files, or receipts back to the user; point to them.
+- **Right-size models.** Cheap tier for docs, renames, lookups; reserve the strong tier for the hard nodes.
+- **Resume, don't restart.** For L tasks, save the approved plan to `.essential/plan.md` and tick waves off as they pass, so a new session continues from the last finished wave instead of re-planning.
 
 ---
 
@@ -126,7 +149,25 @@ Notes/blockers: <interface changes, errors>
 
 ---
 
-## Phase 5: Git
+## Phase 5: Update Memory
+
+Before committing, save what the next session would otherwise have to rediscover. One line each, only if new or changed:
+
+```bash
+python "<this-skill-dir>/scripts/context.py" note --ws "<workspace>" commands  "test: npm test -- --runInBand (jest hangs in parallel)"
+python "<this-skill-dir>/scripts/context.py" note --ws "<workspace>" gotchas   "db migrations must run before seed: npm run migrate"
+python "<this-skill-dir>/scripts/context.py" note --ws "<workspace>" decisions "rate limiting = token bucket in src/middleware/rateLimit.ts"
+```
+
+Sections: `commands`, `architecture`, `conventions`, `gotchas`, `decisions`.
+- Save **durable** facts: how to build/test, where things live, non-obvious traps, choices and why.
+- Don't save task logs, diffs, or anything already obvious from the repo map.
+- If a saved line is now wrong, edit or delete it in `.essential/MEMORY.md`. Keep the file under ~80 lines.
+- `MEMORY.md` is committed with the change so the whole team (and every agent) shares it. The map and cache are git-ignored.
+
+---
+
+## Phase 6: Git
 
 1. Not a repo -> ask before `git init`.
 2. Stage explicit paths only: `git add <file1> <file2>`. Never `git add .` or `-A`.
@@ -176,3 +217,5 @@ Budget: 4 workers, 2 retries each, 1 review pass
 - Claiming success without a command that was actually run.
 - Pushing without asking.
 - Loading every discovered skill into every worker.
+- Exploring the codebase before reading memory and the repo map.
+- Pasting full test logs or whole files into chat.

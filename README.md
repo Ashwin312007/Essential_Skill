@@ -29,6 +29,8 @@ Most "workflow" skills apply the same heavy process to every task. A typo fix en
 - **Proof, not promises.** Every task ends with a real build/test/lint command and its output.
 - **Independent review.** L tasks get one review pass by a fresh subagent that didn't write the code.
 - **Safe Git.** Explicit staging, Conventional Commits, and **no push without your OK**.
+- **Project memory + repo map.** `scripts/context.py` keeps durable facts (commands, architecture, gotchas, decisions) and a compact symbol map in `.essential/`, so each session starts from a summary instead of re-reading the codebase.
+- **Token discipline.** Built-in rules: search before reading, slice files by line range, trim command output, lean worker packets, resume L tasks from a saved plan.
 - **Skill discovery.** `scripts/find_skills.py` scans your project and suggests relevant installed skills.
 - **Portable.** A tool-mapping table translates each step to Claude Code, Gemini, or plain shell.
 
@@ -38,11 +40,22 @@ Most "workflow" skills apply the same heavy process to every task. A typo fix en
 
 ```
 essential-skill/
-├── SKILL.md              # The skill: rules, tiers, phases, formats
+├── SKILL.md                  # The skill: rules, tiers, phases, token discipline, formats
 ├── README.md
 ├── LICENSE
-└── scripts/
-    └── find_skills.py    # Scans a workspace and ranks matching installed skills
+├── scripts/
+│   ├── context.py            # Project memory + incremental repo map (.essential/)
+│   └── find_skills.py        # Scans a workspace and ranks matching installed skills
+└── doc_manager_skill/        # Optional bundled harness (rules, permission gates, hooks)
+```
+
+Created in your project on first use:
+
+```
+.essential/
+├── MEMORY.md         # Durable facts, committed and shared with your team
+├── repo_map.md       # Files, line counts, top-level symbols (git-ignored, regenerated)
+└── map_cache.json    # Per-file fingerprints for incremental refresh (git-ignored)
 ```
 
 ---
@@ -91,6 +104,37 @@ Commit: a1b2c3d feat(api): add rate limiting   (pushed: no)
 Follow-ups: none
 ```
 
+### Memory and repo map (saves tokens)
+
+```bash
+SKILL=~/.claude/skills/essential-skill
+python $SKILL/scripts/context.py init  --ws .            # once per project
+python $SKILL/scripts/context.py show  --ws .            # memory + map; refreshes changed files only
+python $SKILL/scripts/context.py show  --ws . --path src/api --max 100   # one area of a big repo
+python $SKILL/scripts/context.py note  --ws . gotchas "jest hangs unless --runInBand"
+python $SKILL/scripts/context.py stale --ws .            # files changed since the last map
+```
+
+Example `show` output:
+
+```
+# Project Memory
+## Commands
+- test: pytest -q
+## Gotchas
+- routes.ts must export default Router
+
+# Repo map  files=3  id=6a557392
+pkg/
+  svc.go (4) :: Start, Svc, helper
+src/
+  app.py (8) :: Server, main, extra
+src/api/
+  routes.ts (4) :: limit, handler, Router
+```
+
+The agent reads this short summary (a few hundred tokens) instead of opening dozens of files. It updates `MEMORY.md` at the end of each M/L task. Standard library only, Python 3.8+, and it uses `git ls-files` when available so `.gitignore` is respected.
+
 ### Skill finder
 
 ```bash
@@ -108,7 +152,9 @@ It detects your stack from project files (`package.json`, `Cargo.toml`, `pyproje
 
 ## 🔌 Optional: doc_manager_skill
 
-If your project uses `doc_manager_skill` (or a similar doc/hook harness), Essential Skill runs its `context`, `check` and `validate` steps at the right points. If it's not installed, the skill skips it. It is **not** a requirement.
+This repo bundles `doc_manager_skill/`, a portable harness for root instructions, scoped rules, permission gates and hooks. When a project has it set up, Essential Skill runs its `context`, `check` and `validate` steps at the right points. When it's absent, the skill skips it (and can propose `doc_manager.py init` in an M/L plan). It never blocks a task.
+
+`doc_manager_skill` holds the **rules** you write; `.essential/MEMORY.md` holds the **facts** the agent learns while working.
 
 ---
 
@@ -117,6 +163,7 @@ If your project uses `doc_manager_skill` (or a similar doc/hook harness), Essent
 - `find_skills.py` reads frontmatter line by line, so multi-line YAML descriptions get cut short.
 - `find_skills.py` only scans the skills folder it is installed in, and includes some hardcoded score boosts for specific skill names.
 - Subagent and model-tier features depend on your agent supporting them. Without subagents, L tasks run inline, wave by wave.
+- `context.py` extracts symbols with regexes (Python, JS/TS, Go, Rust, C-family), not a full parser. It will miss some definitions and skips files over 400 KB.
 
 ---
 
@@ -131,4 +178,4 @@ Issues and PRs are welcome, especially:
 
 ## 📄 License
 
-Licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
