@@ -8,19 +8,19 @@ Works with **Claude Code**, **Gemini CLI / Antigravity**, and any agent that loa
 
 ## Why
 
-Most "workflow" skills apply the same heavy process to every task. A typo fix ends up with a plan, four subagents and a review board. Essential Skill **scales effort to risk**:
+Most "workflow" skills apply the same heavy process to every task. A typo fix ends up with a plan, several subagents and a review board. Essential Skill **scales effort to risk**:
 
 | Tier | When | What happens |
 | :--- | :--- | :--- |
 | **S - Direct** | 1 file, small obvious change | Edit -> verify -> commit |
-| **M - Planned** | 2-5 files, one area | Short plan -> approval -> inline or 1 worker -> verify -> commit |
-| **L - Orchestrated** | 6+ files, multiple areas, or high risk | Wave plan -> approval -> parallel workers -> verify -> 1 review pass -> commit |
+| **M - Planned** | 2-5 files, one area | Short plan -> approval -> **2-3 parallel workers (min 2)** -> verify -> commit |
+| **L - Orchestrated** | 6+ files, multiple areas, or high risk | Wave plan -> approval -> **5+ parallel workers (min 5)** -> verify -> 1 review pass -> commit |
 
 ---
 
 ## ✨ Features
 
-- **Task sizing first.** S/M/L tiers decide which phases run. No fixed worker quotas.
+- **Task sizing first.** S/M/L tiers decide which phases run and the worker floor: S = none, M = at least 2 (aim for 3), L = at least 5. Workers of a wave launch together in one turn, so you see them run in parallel.
 - **Approval gate.** M and L tasks never touch files before you approve the plan. After 2 rejected plans, the agent stops and asks for exact steps.
 - **Wave plans with write locks.** L tasks split into parallel waves. Each worker owns a set of files that doesn't overlap with others.
 - **Per-worker model tiers.** Cheap models for docs and small edits, strong models for architecture and hard debugging.
@@ -31,7 +31,7 @@ Most "workflow" skills apply the same heavy process to every task. A typo fix en
 - **Safe Git.** Explicit staging, Conventional Commits, and **no push without your OK**.
 - **Project memory + repo map.** `scripts/context.py` keeps durable facts (commands, architecture, gotchas, decisions) and a compact symbol map in `.essential/`, so each session starts from a summary instead of re-reading the codebase.
 - **Token discipline.** Built-in rules: search before reading, slice files by line range, trim command output, lean worker packets, resume L tasks from a saved plan.
-- **Skills, plugins & MCP discovery.** `scripts/find_skills.py` scans your project and suggests matching installed skills (including plugin-bundled skills), plugins, and MCP servers.
+- **Skill discovery.** `scripts/find_skills.py` scans your project and suggests relevant installed skills.
 - **Portable.** A tool-mapping table translates each step to Claude Code, Gemini, or plain shell.
 
 ---
@@ -45,7 +45,7 @@ essential-skill/
 ├── LICENSE
 ├── scripts/
 │   ├── context.py            # Project memory + incremental repo map (.essential/)
-│   └── find_skills.py        # Scans a workspace and ranks matching skills, plugins, and MCP servers
+│   └── find_skills.py        # Scans a workspace and ranks matching installed skills
 └── doc_manager_skill/        # Optional bundled harness (rules, permission gates, hooks)
 ```
 
@@ -135,7 +135,7 @@ src/api/
 
 The agent reads this short summary (a few hundred tokens) instead of opening dozens of files. It updates `MEMORY.md` at the end of each M/L task. Standard library only, Python 3.8+, and it uses `git ls-files` when available so `.gitignore` is respected.
 
-### Skill, plugin & MCP finder
+### Skill finder
 
 ```bash
 # Linux / macOS
@@ -146,7 +146,7 @@ python ~/.claude/skills/essential-skill/scripts/find_skills.py /path/to/workspac
 python "$env:USERPROFILE\.claude\skills\essential-skill\scripts\find_skills.py" "C:\path\to\workspace"
 ```
 
-It detects your stack from project files (`package.json`, `Cargo.toml`, `pyproject.toml`, ...) and lists matching skills (including plugin-bundled skills), installed plugins, and configured MCP servers with their tools and `instructions.md` paths.
+It detects your stack from project files (`package.json`, `Cargo.toml`, `pyproject.toml`, ...) and ranks the skills installed next to this one by keyword match.
 
 ---
 
