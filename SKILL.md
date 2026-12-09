@@ -1,6 +1,6 @@
 ---
 name: essential-skill
-description: Use for coding tasks bigger than a quick edit - multi-file features, refactors, cross-module debugging, or anything that needs a plan, subagent workers, proof it works, and a clean git commit. Scales effort to task size; small fixes run straight through, large ones get a planned, parallel, verified workflow.
+description: Use for coding tasks bigger than a quick edit - multi-file features, refactors, cross-module debugging, or anything that needs a plan, subagent workers, proof it works, and a clean git commit. Scales effort to task size; small fixes run straight through, medium tasks use 2-3 parallel workers, large ones use 5+ in planned, verified waves.
 ---
 
 # Essential Skill
@@ -27,8 +27,8 @@ You are the **orchestrator**. You size the task, plan only as much as the task n
 | Tier | Trigger | What runs |
 | :--- | :--- | :--- |
 | **S - Direct** | 1 file, small and obvious change, low risk | Discover (light) -> edit inline -> verify -> commit. No plan, no workers, no review. |
-| **M - Planned** | 2-5 files, or one file with real logic changes, one clear area | Discover -> short plan -> **approval** -> inline or **1 worker** -> verify -> update memory -> commit. Review optional. |
-| **L - Orchestrated** | 6+ files, several areas, new feature or refactor, or high risk (auth, data, migrations, public API) | Discover -> full plan with waves -> **approval** -> **parallel workers** -> integrate -> verify -> **1 review pass** -> update memory -> commit. |
+| **M - Planned** | 2-5 files, or one file with real logic changes, one clear area | Discover -> short plan -> **approval** -> **2-3 parallel workers (minimum 2)** -> verify -> update memory -> commit. Review optional. |
+| **L - Orchestrated** | 6+ files, several areas, new feature or refactor, or high risk (auth, data, migrations, public API) | Discover -> full plan with waves -> **approval** -> **5+ parallel workers (minimum 5)** -> integrate -> verify -> **1 review pass** -> update memory -> commit. |
 
 When in doubt between two tiers, pick the lower one and say why. Upgrade if you discover more scope. Never downgrade to skip approval once a plan has been shown.
 
@@ -41,16 +41,16 @@ This skill speaks in concepts. Use whichever tool your platform provides:
 | Concept | Claude Code | Gemini CLI / Antigravity | No support |
 | :--- | :--- | :--- | :--- |
 | Spawn worker | Agent / Task tool | `invoke_subagent` / `define_subagent` | Do the work inline, one package at a time |
-| Read file | Read | `read_file` | `cat` |
+| Read file | Read | `view_file` | `cat` |
 | Ask for plan approval | Plan mode / ask in chat | Artifact with `RequestFeedback: true` | Ask in chat |
 | Cheap model | haiku | flash-lite | default |
 | Standard model | sonnet | flash | default |
 | Strong model | opus | pro | default |
 | Project rules file | `CLAUDE.md` | `GEMINI.md` | `AGENTS.md` / README |
-| Use MCP tool | `mcp__<server>__<tool>` | `call_mcp_tool` / `read_resource` | CLI / skip |
-| Worker MCP access | Inherited / allowed tools | `define_subagent(EnableMCPTools: true)` | N/A |
 
-If the platform cannot spawn workers, run L tasks inline wave by wave and keep every other rule.
+If the platform cannot spawn workers, run M and L tasks inline, one work package at a time, and keep every other rule.
+
+**Launch parallel workers in the same turn.** Issue every `invoke_subagent` / Agent call of a wave in a single step, not one after another. If you launch them one at a time, they run one at a time.
 
 ---
 
@@ -63,11 +63,11 @@ If the platform cannot spawn workers, run L tasks inline wave by wave and keep e
    It prints `.essential/MEMORY.md` (commands, architecture, gotchas, decisions) and a compact repo map (files, line counts, top-level symbols), re-scanning only files that changed. If it says no `.essential/` exists, run `context.py init` once (M/L only). For large repos, use `--path <dir>` to show only the area you're working in.
 2. Read the project rules file(s) (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`) if present. They override defaults here.
 3. Check state: `git status --short` and the current branch. Take build/test commands from memory; look them up only if memory lacks them.
-4. **Find relevant skills, plugins & MCPs** (M/L): run the bundled finder from this skill's folder.
+4. **Find relevant skills** (M/L): run the bundled finder from this skill's folder.
    ```bash
    python "<this-skill-dir>/scripts/find_skills.py" "<workspace>"
    ```
-   It scans installed skills (including plugin-bundled skills), plugins, and configured MCP servers. Read the `SKILL.md` of relevant matches; for relevant MCP servers, read their `instructions.md` and only the needed tool `<tool>.json` schema(s). Ignore the rest.
+   Read the `SKILL.md` of each match that is actually relevant. Ignore the rest.
 5. **Optional harness:** this repo bundles `doc_manager_skill/`. If the project has its harness set up, follow its rules: `context`/`validate` before planning, `check` before side effects, `validate` before finishing. If the harness or its runtime is absent, skip it and say so in one line; for M/L tasks you may propose `doc_manager.py init` in the plan. It never blocks the task.
 
 S tasks: skip steps 4-5, and skip step 1 if the target file is already known.
@@ -101,8 +101,9 @@ Write the plan, show it, and wait for approval.
 - Risks or open questions
 
 **L plan** adds:
-- **Waves and workers.** For each worker: `ID`, `Wave`, `Model tier`, `Assigned skills / plugins / MCPs`, `Owned files` (no overlap within a wave), `Depends on`, `Task + deliverable`, `Verify command`.
-- **Worker count = independent work packages that actually exist.** Usually 2-5. Never invent packages to hit a number.
+- **Waves and workers.** For each worker: `ID`, `Wave`, `Model tier`, `Assigned skills`, `Owned files` (no overlap within a wave), `Depends on`, `Task + deliverable`, `Verify command`.
+- **Worker minimums:** **M = at least 2 workers (aim for 3). L = at least 5.** Split into distinct, non-overlapping packages such as: core logic, secondary/wiring, tests, docs, integration/verification, config/harness, and a separate research or investigation worker. Each package needs a real deliverable and its own verify command. Split finer (by module or layer) before inventing busywork.
+- **Only if the work truly cannot reach the minimum** (e.g. one tiny file that was sized up by risk), use fewer and state why in the plan. Never fabricate edits to hit a number.
 - **Budget:** max workers, max retries, whether a review pass runs.
 
 **Model tier per worker:** cheap for docs, small edits, lookups. Standard for features, wiring, tests. Strong for architecture, tricky debugging, cross-module integration.
@@ -115,17 +116,16 @@ Write the plan, show it, and wait for approval.
 
 **S:** edit directly, then go to Phase 4.
 
-**M:** do it inline, or hand it to one worker if the context is large.
+**M:** dispatch 2-3 workers in parallel (one wave, or two short waves if one depends on another).
 
-**L:** run waves in order. Workers inside a wave run in parallel.
+**L:** dispatch 5 or more workers. Run waves in order; all workers inside a wave start together in one turn.
 
 ### Worker packet (what you send)
 Workers start with an empty context. Send only:
 - Task, success check, and interface contract
 - **Owned files** (write) and reference files (read-only)
 - Outputs from upstream workers that it needs
-- Excerpts of the relevant skill/plugin rules (not whole skills)
-- Allowed MCP server(s)/tool(s) (enable MCP access on the subagent when needed)
+- Excerpts of the relevant skill rules (not whole skills)
 - The verify command it must run before returning
 
 ### Worker receipt (what you require back)
@@ -140,7 +140,7 @@ Notes/blockers: <interface changes, errors>
 ### Failure handling
 - **Verify failed:** re-send to the same worker with the error. Max **2 retries**; on the 2nd retry, move up one model tier. Still failing -> stop and report to the user.
 - **Worker wrote outside its files / interfaces clash:** pause the next waves, reconcile yourself, update the contract, re-dispatch.
-- **Workers cannot launch:** fall back to inline execution and tell the user.
+- **Workers cannot launch:** fall back to inline execution and tell the user. If only some launch, run the rest inline.
 
 ---
 
@@ -203,11 +203,12 @@ Scope: src/middleware/rateLimit.ts, src/routes/{auth,users,posts}.ts, tests/rate
 
 Wave 1
   W1 core     | standard | owns src/middleware/rateLimit.ts | verify: npm test -- rateLimit
-Wave 2 (depends W1)
-  W2 wiring   | cheap    | owns src/routes/*.ts             | verify: npm run lint
-  W3 tests    | standard | owns tests/rateLimit.test.ts     | verify: npm test -- rateLimit
-  W4 docs     | cheap    | owns docs/api.md                 | verify: markdown lint
-Budget: 4 workers, 2 retries each, 1 review pass
+  W2 config   | cheap    | owns src/config/limits.ts        | verify: tsc --noEmit
+Wave 2 (depends W1, all start together)
+  W3 wiring   | cheap    | owns src/routes/*.ts             | verify: npm run lint
+  W4 tests    | standard | owns tests/rateLimit.test.ts     | verify: npm test -- rateLimit
+  W5 docs     | cheap    | owns docs/api.md                 | verify: markdown lint
+Budget: 5 workers (L minimum), 2 retries each, 1 review pass
 ```
 
 ---
@@ -215,7 +216,9 @@ Budget: 4 workers, 2 retries each, 1 review pass
 ## Anti-patterns
 
 - Running the L workflow on a typo fix.
-- Splitting one coherent change across workers just to parallelise.
+- Launching workers one by one when they could start together.
+- Two workers editing the same file in the same wave.
+- Padding worker count with fake edits instead of splitting the real work finer.
 - Passing the whole conversation to a worker.
 - Claiming success without a command that was actually run.
 - Pushing without asking.
