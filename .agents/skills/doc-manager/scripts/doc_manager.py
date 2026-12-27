@@ -185,8 +185,13 @@ def parse_frontmatter(text):
 
 
 def first_line(path):
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.strip() and not line.startswith("#"):
+    content = path.read_text(encoding="utf-8", errors="replace")
+    metadata = parse_frontmatter(content) or {}
+    description = metadata.get("description", "")
+    if description:
+        return description[:160]
+    for line in content.splitlines():
+        if line.strip() and not line.startswith(("#", "---")):
             return line.strip()[:160]
     return ""
 

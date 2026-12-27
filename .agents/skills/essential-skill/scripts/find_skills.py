@@ -187,6 +187,7 @@ def get_skill_roots(workspace_dir, plugin_roots):
         os.path.join(workspace_dir, '.agents', 'skills'),
         os.path.join(workspace_dir, '.claude', 'skills'),
         os.path.join(workspace_dir, 'skills'),
+        os.path.join(workspace_dir, '.gemini', 'skills'),
         SKILLS_DIR,
         os.path.join(home, '.agents', 'skills'),
         os.path.join(home, '.claude', 'skills'),
