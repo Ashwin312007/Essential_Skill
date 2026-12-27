@@ -1,9 +1,9 @@
 ---
 name: doc-manager
-description: Full project operating system for any AI coding agent or CLI. Sets up and runs a Claude Code-style harness (root instructions in AGENTS.md or CLAUDE.md, scoped rules, reusable commands, skills, agent roles, permission gates, and hooks) and a disciplined workflow: research the stack's official wiki and docs (such as the ROS wiki for robotics or framework docs and OWASP for web apps) to find architecture and design flaws, plan, wait for approval, match skills to the project, run work with a model tier, verify, audit, then commit with Conventional Commits. Use this whenever the user wants to onboard an AI to a codebase, stop repeating project context, set guardrails for what an AI can change, write or update an instruction file, make any CLI work like Claude Code, plan and approve AI edits before they happen, automate Git commits and pushes safely, or organise AI skills and prompts, even if they don't use these terms.
+description: Portable project harness for coding agents. Discovers root instructions, .agents/agents roles and .agents/skills, assembles project context, checks permissions, runs hooks, recommends sources and validates the setup while retaining .claude compatibility.
 ---
 
-# doc_manager_skill
+# Doc Manager
 
 This skill gives any AI agent the same working environment as Claude Code. It has two parts:
 
