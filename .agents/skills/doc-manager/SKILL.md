@@ -48,6 +48,8 @@ python scripts/doc_manager.py check --tool Bash --input "git push origin main"
 # exit 2 = deny, do not run it, explain why to the user
 ```
 
+**Warning:** hooks are shell commands from `.claude/settings.json` and run with your permissions. Before running hooks in a project you cloned or did not write, read that file and get the user's OK.
+
 After each edit or command, run the hooks for that event:
 
 ```bash
@@ -212,10 +214,26 @@ When it's disabled or unavailable, do a self-review against the checklist below 
 
 Rules:
 - `Bash(prefix:*)` matches the command and anything starting with `prefix` followed by a space. `Bash(exact)` matches exactly.
-- Compound commands (`&&`, `||`, `;`, `|`) are split, and the strictest decision wins. `deny` beats `ask`, which beats `allow`.
-- `Read(path)` and `Edit(path)` use glob patterns relative to the project root.
+- Compound commands (`&&`, `||`, `;`, `|`, `&`, newlines, `$(...)`, backticks, `bash -c`) are split, and the strictest decision wins. `deny` beats `ask`, which beats `allow`.
+- A command containing a newline, a single `&`, `$(`, `${`, `$'`, a backtick or a redirect (`<`, `>`) is never auto-allowed, even inside quotes. Neither is one that names a `.env` file, or uses git's `--output` or `--ext-diff`.
+- Force pushes (`-f`, `--force`, `--force-with-lease`, `--mirror`, `+branch`) and file access to `.env` / `.env.*` in any folder (including `.env.example`) are always denied. Settings cannot turn this off.
+- `Read(path)` and `Edit(path)` use glob patterns relative to the project root. Absolute paths, `..` and symlinks are resolved first. `deny` and `ask` patterns ignore case.
+- `Write` and `MultiEdit` are separate tool names: an `Edit(...)` rule does not cover them.
 - Anything not matched by a rule is `ask`.
 - A hook with exit code 2 blocks the action. A hook with any other non-zero exit code is reported as a warning.
+
+### What the gate cannot catch
+
+The gate is **advisory, not a sandbox**. It matches text, only when the agent calls it. It does not catch, for example:
+
+- scripts, Makefile targets, package scripts or `python -c` that run `git push -f` or read `.env`
+- git aliases and config (`git -c alias.p="push -f" p`, `remote.<name>.push=+...`)
+- shell expansion that builds a command at run time (`$CMD`, `${IFS}`, `{a,b}`, globs such as `.e*`, encoded strings)
+- PowerShell or cmd.exe syntax
+- hard links, or a file changed between the check and the action
+- `.env` contents reached through `Bash` (`cat .env` asks by default; a broad allow rule may weaken this)
+
+It can also over-block: `echo git push -f` is denied. For real isolation use a sandbox or container, OS file permissions, and branch protection on the server.
 
 ---
 
@@ -238,4 +256,4 @@ To use a skill folder that lives elsewhere, add its parent folder to `DOC_MANAGE
 
 ## Origin and credits
 
-Operating rules, the plan-approval gate, the fast-track exception, the Git workflow, and the skill-discovery approach are adapted from Essential_Skill by Ashwin312007 (github.com/Ashwin312007/Essential_Skill). The repository's README lists an MIT license, but no LICENSE file was present in the clone, so check the license with the author before redistributing.
+Operating rules, the plan-approval gate, the fast-track exception, the Git workflow, and the skill-discovery approach are adapted from Essential_Skill by Ashwin312007 (github.com/Ashwin312007/Essential_Skill). Essential_Skill is MIT licensed; see the `LICENSE` file at the repository root.

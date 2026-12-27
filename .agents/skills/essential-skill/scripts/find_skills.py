@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import re
@@ -94,6 +95,8 @@ def detect_project_keywords(workspace_dir):
                 keywords.add('go')
             elif ext in ('.cpp', '.hpp', '.cc', '.h'):
                 keywords.update(['c++', 'cpp'])
+            elif ext == '.c':
+                keywords.add('c')
             elif ext == '.cs':
                 keywords.update(['c#', 'csharp', 'unity', 'dotnet'])
             elif ext == '.blend':
@@ -117,14 +120,46 @@ def score_text(name, desc, project_keywords):
     name_lower = (name or '').lower()
     desc_lower = (desc or '').lower()
     for kw in project_keywords:
-        pattern = re.compile(r'\b' + re.escape(kw) + r'\b')
+        # Not \b: it would find 'c' in 'C++' or 'C#', and 'js' in 'next.js'.
+        pattern = re.compile(r'(?<![\w+#.])' + re.escape(kw) + r'(?![\w+#])')
         if pattern.search(name_lower) or pattern.search(desc_lower):
             score += 2
             matched.append(kw)
-        elif kw in name_lower or kw in desc_lower:
+        elif len(kw) >= 5 and (kw in name_lower or kw in desc_lower):
             score += 1
             matched.append(kw)
     return score, list(set(matched))
+
+
+def parse_frontmatter(text):
+    """Read top-level 'key: value' pairs, including values spread over several lines.
+
+    Covers the YAML that skill files use (plain, quoted, '>' and '|' values),
+    not the whole language.
+    """
+    fields, key = {}, None
+    for line in text.split('\n'):
+        match = re.match(r'([A-Za-z_][\w-]*):(?:\s+(.*))?$', line.rstrip())
+        if match:
+            key = match.group(1).lower()
+            fields[key] = [(match.group(2) or '').strip()]
+        elif key and (not line.strip() or line[:1] in (' ', '\t')):
+            fields[key].append(line.strip())
+        else:
+            key = None
+
+    metadata = {}
+    for key, lines in fields.items():
+        first, rest = lines[0], lines[1:]
+        if re.match(r'[|>][+\-0-9]*(\s+#.*)?$', first):
+            joiner = '\n' if first.startswith('|') else ' '
+            value = joiner.join(line for line in rest if line).strip()
+        else:
+            value = ' '.join(line for line in lines if line)
+            if len(value) > 1 and value[0] == value[-1] and value[0] in '"\'':
+                value = value[1:-1]
+        metadata[key] = value
+    return metadata
 
 
 def parse_skill(skill_dir):
@@ -133,7 +168,7 @@ def parse_skill(skill_dir):
         return None
 
     try:
-        with open(skill_md_path, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(skill_md_path, 'r', encoding='utf-8-sig', errors='ignore') as f:
             content = f.read()
     except Exception:
         return None
@@ -142,15 +177,9 @@ def parse_skill(skill_dir):
     if not match:
         return None
 
-    frontmatter_text = match.group(1)
-    metadata = {}
-    for line in frontmatter_text.split('\n'):
-        if ':' in line:
-            key, val = line.split(':', 1)
-            metadata[key.strip().lower()] = val.strip()
-
-    name = metadata.get('name', os.path.basename(skill_dir))
-    description = metadata.get('description', '')
+    metadata = parse_frontmatter(match.group(1))
+    name = metadata.get('name') or os.path.basename(skill_dir)
+    description = ' '.join(metadata.get('description', '').split())
     return {
         'name': name,
         'description': description,
@@ -208,16 +237,6 @@ def find_matching_skills(skill_roots, project_keywords):
 
     matched_skills = []
     seen_paths = set()
-    web_techs = {'javascript', 'typescript', 'react', 'next.js', 'nextjs', 'tailwind', 'vite', 'html', 'css', 'vue', 'svelte', 'web', 'node'}
-    top_web_skills = {
-        'emil-design-eng', 'animate', 'review-animations', 'improve-animations', 'apple-design',
-        'shadcn-ui', 'awesome-react', 'front-end-checklist', 'developer-roadmap',
-        'front-end-interview-handbook', 'you-dont-know-js', '30-seconds-of-code',
-        'app-ideas', '50projects50days', 'web-dev-for-beginners',
-    }
-    memory_skills = {'claude-mem', 'mem-search', 'learn-codebase', 'smart-explore', 'pathfinder', 'knowledge-agent'}
-    utility_skills = {'Essential_Skill', 'Basic_skills', 'debugger', 'dx-optimizer', 'error-detective'}
-
     for parent in skill_roots:
         if not os.path.exists(parent):
             continue
@@ -240,24 +259,12 @@ def find_matching_skills(skill_roots, project_keywords):
 
             score, matching_keywords = score_text(skill_info['name'], skill_info['description'], project_keywords)
 
-            if skill_info['dir_name'] in top_web_skills and (project_keywords.intersection(web_techs) or not project_keywords):
-                score += 20
-                matching_keywords.append('primary web dev engineering skill')
-
-            if skill_info['dir_name'] in memory_skills:
-                score += 15
-                matching_keywords.append('primary persistent memory skill')
-
-            if skill_info['dir_name'] in utility_skills:
-                score += 1
-                matching_keywords.append('general utility')
-
             if score > 0:
                 skill_info['score'] = score
                 skill_info['matched_by'] = list(set(matching_keywords))
                 matched_skills.append(skill_info)
 
-    matched_skills.sort(key=lambda x: x['score'], reverse=True)
+    matched_skills.sort(key=lambda x: (-x['score'], x['name']))
     return matched_skills
 
 
@@ -414,9 +421,12 @@ def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
-    workspace = os.getcwd()
-    if len(sys.argv) > 1:
-        workspace = os.path.abspath(sys.argv[1])
+    parser = argparse.ArgumentParser(description='Recommend skills, plugins and MCP servers for a project.')
+    parser.add_argument('workspace', nargs='?', default=os.getcwd(), help='project directory (default: current)')
+    args = parser.parse_args()
+    workspace = os.path.abspath(args.workspace)
+    if not os.path.isdir(workspace):
+        parser.error(f'not a directory: {workspace}')
 
     print(f"Scanning workspace: {workspace}")
     keywords = detect_project_keywords(workspace)
@@ -429,7 +439,7 @@ def main():
     matches = find_matching_skills(skill_roots, keywords)
     if not matches:
         print("\nNo matching domain-specific skills found. Recommended basic skills:")
-        for b in ('Essential_Skill', 'Basic_skills', 'debugger', 'dx-optimizer'):
+        for b in ('essential-skill', 'doc-manager'):
             info = parse_skill(os.path.join(SKILLS_DIR, b))
             if info:
                 print(f"- {info['name']}: {info['description']}")

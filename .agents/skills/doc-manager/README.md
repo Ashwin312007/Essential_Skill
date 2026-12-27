@@ -19,11 +19,11 @@ Python 3.8 or newer. No third-party Python packages are required. Supported oper
 
 From the project root:
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py init
 python .agents/skills/doc-manager/scripts/doc_manager.py validate
 python .agents/skills/doc-manager/scripts/doc_manager.py context
-``
+```
 
 `init` creates missing directories and files only. It does not overwrite existing instructions or settings.
 
@@ -44,13 +44,15 @@ Use `--workspace <path>` to target another project directory.
 
 ## Permission decisions
 
-Defaults are conservative. Unknown actions require confirmation. Denied rules override ask rules, which override allow rules. Protected paths require confirmation. The agent must run the permission check before the corresponding action; platforms without hooks must follow the protocol manually.
+Defaults are conservative. Unknown actions require confirmation. Denied rules override ask rules, which override allow rules. Force pushes and `.env` files are always denied. The check is advisory, not a sandbox: see [what it cannot catch](SKILL.md#what-the-gate-cannot-catch). Protected paths require confirmation. The agent must run the permission check before the corresponding action; platforms without hooks must follow the protocol manually.
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push origin main"
-``
+```
 
 Exit codes: 0 = allow, 1 = ask or warning, 2 = deny or blocked, 3 = configuration error.
+
+**Warning:** hooks in `.claude/settings.json` run as shell commands with your permissions. Review a cloned project's settings before running `hook`.
 
 ## Skills and roles
 

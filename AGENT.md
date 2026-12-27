@@ -9,9 +9,9 @@ This is the canonical operating guide for AI coding agents working in this repos
 3. Read relevant project documentation and durable memory, when present.
 4. When Doc Manager is installed, assemble context:
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py context
-``
+```
 
 5. Discover only relevant skills and read each selected SKILL.md before using it.
 
@@ -74,13 +74,13 @@ Workers in the same wave must not own overlapping files. Launch independent work
 
 Require this receipt from every worker:
 
-``text
+```text
 Status: PASS | BLOCKED
 Files modified: <owned paths>
 Summary: <2–4 lines>
 Verification: <command> -> <actual result>
 Notes/blockers: <errors or interface changes>
-``
+```
 
 Maximum two retries per worker. Escalate the model tier on the second retry when possible. If still blocked, stop and report the blocker. Never claim a worker ran when the platform did not execute it.
 
@@ -97,15 +97,15 @@ Canonical project skills live in `.agents/skills/<skill-name>/SKILL.md`.
 
 Discover skills with:
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py discover
-``
+```
 
 The optional finder provides additional recommendations:
 
-``bash
+```bash
 python .agents/skills/essential-skill/scripts/find_skills.py .
-``
+```
 
 Skill recommendations are heuristic; check relevance before loading.
 
@@ -147,9 +147,9 @@ L-tier work gets one independent review pass from a worker that did not implemen
 
 Use .essential/MEMORY.md for durable facts that future sessions would otherwise rediscover: commands, architecture, conventions, gotchas and decisions.
 
-``bash
+```bash
 python .agents/skills/essential-skill/scripts/context.py show --ws .
-``
+```
 
 Save only stable, useful facts. Do not store task logs, secrets or obvious facts. Keep memory concise and correct stale entries.
 
@@ -169,11 +169,11 @@ Chat updates should be short and factual. Plans and artifacts must be complete e
 
 Final report:
 
-``text
+```text
 Done: <what changed>
 Files: <relevant paths>
 Proof: <commands> -> <actual results>
 Commit: <hash and message, or none>
 Push: <yes/no>
 Follow-ups: <remaining work, or none>
-``
+```

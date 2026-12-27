@@ -1,10 +1,24 @@
 # Essential Skill
 
-A portable orchestration framework for AI coding agents. It combines risk-scaled planning, reusable subagent roles, centrally managed skills, project memory, permission tooling, verification and safe Git practices.
+[![CI](https://github.com/Ashwin312007/Essential_Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashwin312007/Essential_Skill/actions/workflows/ci.yml)
+
+Essential Skill gives AI coding agents a shared way of working that lives in your repository: planning scaled to the size and risk of a task, reusable subagent roles and skills, project memory that survives between sessions, an advisory permission check, and safe Git habits. It is plain Markdown plus standard-library Python 3.8+, so it is not tied to one agent or vendor.
+
+## Quick start
+
+```sh
+git clone https://github.com/Ashwin312007/Essential_Skill.git
+cd Essential_Skill
+python scripts/find_skills.py .
+python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push --force"
+python -m unittest discover -s tests
+```
+
+The fourth command prints `deny` and exits with code 2, which is expected. To use the framework in your own project, see [Installation](#installation).
 
 ## Architecture
 
-``text
+```text
 Essential_Skill/
 ├── AGENT.md                         # Canonical operating handbook
 ├── AGENTS.md                        # Compatibility pointer
@@ -32,7 +46,7 @@ Essential_Skill/
 │           └── scripts/doc_manager.py
 ├── scripts/                         # Backwards-compatible wrappers
 └── doc_manager_skill/               # Backwards-compatible wrappers
-``
+```
 
 ## Task tiers
 
@@ -70,31 +84,45 @@ Doc Manager treats `.agents/agents/` and `.agents/skills/` as first-class projec
 
 ### Add to an existing project
 
-Clone this repository beside the target project, then copy the agent configuration and root instructions into the target project.
+Run these from your project's root. They copy only files you do not already have and report each one they skip. If your project already has `AGENT.md`, `AGENTS.md` or `CLAUDE.md`, no root handbook is copied; to use this one, add its rules to your own file.
 
 **Linux / macOS**
-``bash
+```sh
 git clone https://github.com/Ashwin312007/Essential_Skill.git .agent-framework
-cp -R .agent-framework/.agents .
-cp .agent-framework/AGENT.md .
-cp .agent-framework/AGENTS.md .
-``
+set -- .agents
+if [ ! -e AGENT.md ] && [ ! -e AGENTS.md ] && [ ! -e CLAUDE.md ]; then set -- "$@" AGENT.md AGENTS.md; fi
+(cd .agent-framework && find "$@" -type f) | while IFS= read -r f; do
+  if [ -e "$f" ] || [ -L "$f" ]; then echo "skipped (exists): $f"
+  else mkdir -p "$(dirname "$f")" && cp ".agent-framework/$f" "$f"; fi
+done
+```
 
 **Windows PowerShell**
-``powershell
+```powershell
 git clone https://github.com/Ashwin312007/Essential_Skill.git .agent-framework
-Copy-Item .agent-framework\.agents .\.agents -Recurse
-Copy-Item .agent-framework\AGENT.md .
-Copy-Item .agent-framework\AGENTS.md .
-``
+$src = (Resolve-Path .agent-framework).Path
+$files = @(Get-ChildItem (Join-Path $src .agents) -Recurse -File -Force)
+if (-not (@('AGENT.md', 'AGENTS.md', 'CLAUDE.md') | Where-Object { Test-Path $_ })) {
+  $files += Get-Item (Join-Path $src AGENT.md), (Join-Path $src AGENTS.md)
+}
+foreach ($file in $files) {
+  $rel = $file.FullName.Substring($src.Length + 1)
+  if (Test-Path -LiteralPath $rel) { Write-Host "skipped (exists): $rel"; continue }
+  $dir = Split-Path $rel
+  if ($dir) { New-Item -ItemType Directory -Force $dir | Out-Null }
+  Copy-Item -LiteralPath $file.FullName -Destination $rel
+}
+```
+
+You can delete `.agent-framework` afterwards.
 
 Initialize and validate:
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py init
 python .agents/skills/doc-manager/scripts/doc_manager.py validate
 python .agents/skills/doc-manager/scripts/doc_manager.py context
-``
+```
 
 Initialization creates missing scaffold files only; it does not overwrite existing root instructions or settings.
 
@@ -102,11 +130,11 @@ Initialization creates missing scaffold files only; it does not overwrite existi
 
 For agents that load user-level skills, copy the desired skill directories into the configured skill folder. Example for Claude Code:
 
-``bash
+```bash
 mkdir -p ~/.claude/skills
 cp -R .agents/skills/essential-skill ~/.claude/skills/essential-skill
 cp -R .agents/skills/doc-manager ~/.claude/skills/doc-manager
-``
+```
 
 For Gemini CLI and other clients, use that client's documented skill directory. Skill format is portable, but discovery paths and subagent APIs differ.
 
@@ -124,21 +152,25 @@ Run from the project root.
 
 Permission and hook examples:
 
-``bash
+```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push origin main"
 python .agents/skills/doc-manager/scripts/doc_manager.py hook PostToolUse --tool Edit --input "src/app.py"
 python .agents/skills/doc-manager/scripts/doc_manager.py tier medium
-``
+```
 
 Project memory and skill discovery:
 
-``bash
+```bash
 python .agents/skills/essential-skill/scripts/context.py init --ws .
 python .agents/skills/essential-skill/scripts/context.py show --ws .
 python .agents/skills/essential-skill/scripts/find_skills.py /path/to/workspace
-``
+```
 
 Python 3.8 or newer is required. The scripts use the standard library only.
+
+### Review settings before running hooks
+
+Hooks in `.claude/settings.json` run as shell commands with your permissions. A cloned project can ship its own settings, so read that file before running `doc_manager.py hook` (or letting an agent run it).
 
 ## Orchestration workflow
 
@@ -158,7 +190,7 @@ Python 3.8 or newer is required. The scripts use the standard library only.
 - `.agents/agents/` stores portable Markdown roles. Coding tools do not necessarily auto-discover this path; configure the tool or pass role instructions explicitly.
 - `.agents/skills/` is recognized by this repository's Doc Manager. Other agents may require another installation path.
 - `.claude/settings.json` remains the optional location for permission and hook configuration. The portable folder does not replace native tool settings.
-- Permission checks are advisory unless the agent runs them before the action. Platforms without hooks must follow the protocol manually.
+- Permission checks are advisory, not a sandbox: they only match text, and only when the agent runs them before the action. See [what the gate cannot catch](.agents/skills/doc-manager/SKILL.md#what-the-gate-cannot-catch).
 - Repo-map scanning is lightweight rather than a full language parser; it may miss complex symbols and skips oversized files.
 - Skill matching is heuristic. Review matches before loading them.
 - Actual subagent execution depends on the host platform's native APIs and available models.
@@ -166,6 +198,10 @@ Python 3.8 or newer is required. The scripts use the standard library only.
 ## Backwards compatibility
 
 The previous root `scripts/` and `doc_manager_skill/` paths remain as thin wrappers or pointers.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

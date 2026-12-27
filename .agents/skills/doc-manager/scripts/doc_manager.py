@@ -16,6 +16,10 @@ Any agent or CLI can call it. Typical integration:
   python doc_manager.py check --tool Bash --input "git push"   # gate a command
   python doc_manager.py hook PostToolUse --tool Edit --input "src/app.py"
 
+The permission check is advisory string matching, not a sandbox: it cannot see
+what a script, alias or program does when it runs. Force pushes and .env files
+are always denied.
+
 Exit codes: 0 ok / allow, 1 ask or warnings, 2 deny or blocked, 3 config error.
 """
 import argparse
@@ -40,12 +44,13 @@ SKIP_DIRS = {"node_modules", "venv", "env", "__pycache__", "target", "build", "d
 DECISION_RANK = {"allow": 0, "ask": 1, "deny": 2}
 DECISION_EXIT = {"allow": 0, "ask": 1, "deny": 2}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
+FILE_TOOLS = EDIT_TOOLS | {"Read"}
 
 DEFAULT_SETTINGS = {
     "permissions": {
         "allow": ["Bash(git status)", "Bash(git diff:*)", "Bash(git log:*)", "Read"],
         "ask": ["Bash(git push:*)", "Bash(rm:*)", "Bash(npm install:*)", "Bash(pip install:*)"],
-        "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"],
+        "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"],  # .env and force push are also built in
     },
     "protected_paths": ["migrations/**", "generated/**"],
     "hooks": {"PostToolUse": []},
@@ -281,14 +286,38 @@ def normalize_path(p):
     return p
 
 
-def rel_to_ws(ws, value):
-    p = Path(value)
-    if p.is_absolute():
+def path_candidates(ws, value):
+    """Forms of a file path to match rules against.
+
+    Returns one [project-relative, absolute] pair for the path as written (with
+    '..' collapsed) and, if different, one for the symlink-resolved target.
+    Paths outside the project only have the absolute form.
+    """
+    raw = os.path.expanduser(value.replace("\\", "/"))
+    joined = os.path.join(str(ws), raw)
+    result = []
+    for full, base in (
+        (os.path.normpath(joined), str(ws)),
+        (os.path.realpath(joined), os.path.realpath(str(ws))),
+    ):
         try:
-            return p.resolve().relative_to(ws.resolve()).as_posix()
-        except ValueError:
-            return p.as_posix()
-    return normalize_path(value)
+            rel = os.path.relpath(full, base)
+        except ValueError:  # different drive on Windows
+            rel = full
+        rel, full = rel.replace("\\", "/"), full.replace("\\", "/")
+        outside = rel == ".." or rel.startswith("../") or os.path.isabs(rel)
+        forms = [full] if outside else [rel, full]
+        if forms not in result:
+            result.append(forms)
+    return result
+
+
+def is_env_file(path):
+    """True for .env and .env.* in any folder."""
+    name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    # Windows opens ".ENV", ".env." and ".env::$DATA" as .env.
+    name = name.split(":", 1)[0].rstrip(". ").lower()
+    return name == ".env" or name.startswith(".env.")
 
 
 # ----------------------------------------------------------- permissions
@@ -296,7 +325,7 @@ def rel_to_ws(ws, value):
 RULE_RE = re.compile(r"^(\w+)(?:\((.*)\))?$")
 
 
-def rule_matches(rule, tool, value):
+def rule_matches(rule, tool, value, ignore_case=False):
     m = RULE_RE.match(rule.strip())
     if not m:
         return False
@@ -310,36 +339,213 @@ def rule_matches(rule, tool, value):
             prefix = arg[:-2].strip()
             return value == prefix or value.startswith(prefix + " ")
         return value == arg.strip()
-    return fnmatch.fnmatch(normalize_path(value), normalize_path(arg))
+    value, arg = normalize_path(value), normalize_path(arg)
+    if ignore_case:  # macOS and Windows file systems usually ignore case
+        value, arg = value.lower(), arg.lower()
+    return fnmatch.fnmatch(value, arg)
 
 
-def decide(perms, tool, value):
+def decide(perms, tool, values):
     for bucket in ("deny", "ask", "allow"):
-        if any(rule_matches(r, tool, value) for r in perms.get(bucket, [])):
+        strict = bucket != "allow"
+        if any(rule_matches(r, tool, v, strict) for r in perms.get(bucket, []) for v in values):
             return bucket
     return "ask"  # unknown actions require confirmation
 
 
-def split_shell(command):
-    parts = re.split(r"&&|\|\||;|\|", command)
-    return [p.strip() for p in parts if p.strip()] or [command]
+# -------------------------------------------------------- shell commands
+# A small approximation of shell parsing. It finds commands that must be
+# denied; it is not a shell and cannot see what a command does when it runs.
+
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+# Anything here can hide or redirect work, so it is never auto-allowed.
+UNSAFE_SHELL = re.compile(r"[\n\r`<>]|\$[('{]|(?<!&)&(?!&)")
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+
+
+def closing_paren(text, start):
+    depth = 1
+    for i in range(start, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def parse_shell(command, depth=0):
+    """Return [(raw_text, words)] for each simple command, including nested ones."""
+    command = command.replace("\\\r\n", "").replace("\\\n", "")  # line continuations
+    segments, nested, words = [], [], []
+    word, quote, start, i = None, "", 0, 0
+
+    def end_word():
+        nonlocal word
+        if word is not None:
+            words.append(word)
+            word = None
+
+    def end_segment(end):
+        nonlocal words
+        end_word()
+        if words:
+            segments.append((command[start:end].strip(), words))
+        words = []
+
+    while i < len(command):
+        c, nxt = command[i], command[i + 1:i + 2]
+        if quote == "$'" and c == "\\" and nxt:  # $'...' allows \'
+            word += nxt
+            i += 1
+        elif quote in ("'", "$'"):
+            if c == "'":
+                quote = ""
+            else:
+                word += c
+        elif c == "\\" and nxt:
+            word = (word or "") + nxt
+            i += 1
+        elif quote == '"':
+            if c == quote:
+                quote = ""
+            elif c == "`" or (c == "$" and nxt == "("):  # runs even inside "..."
+                first = i + (1 if c == "`" else 2)
+                end = command.find("`", first) if c == "`" else closing_paren(command, first)
+                end = len(command) if end < 0 else end
+                nested.append(command[first:end])
+                word += command[i:end + 1]
+                i = end
+            else:
+                word += c
+        elif c in "'\"":
+            quote, word = c, word or ""
+        elif c == "$" and nxt in ("'", '"'):
+            if nxt == "'":
+                quote, word = "$'", word or ""
+                i += 1
+        elif c == "#" and word is None:
+            newline = command.find("\n", i)
+            end_segment(i)
+            i = len(command) if newline < 0 else newline
+            start = i + 1
+        elif c in ";|&\n\r()`":
+            end_segment(i)
+            start = i + 1
+        elif c.isspace() or c in "<>":
+            end_word()
+        else:
+            word = (word or "") + c
+        i += 1
+    end_segment(len(command))
+
+    if quote:  # unbalanced quote: also check a naive split
+        nested.extend(re.split(r"[;|&\n]", command.replace("'", " ").replace('"', " ")))
+    for _, parts in list(segments):  # bash -c "...", eval "..."
+        names = [program_name(w) for w in parts]
+        for n, name in enumerate(names):
+            if name == "eval":
+                nested.append(" ".join(parts[n + 1:]))
+            elif name in SHELLS:
+                for k in range(n + 1, len(parts) - 1):
+                    if re.fullmatch(r"-[a-z]*c[a-z]*", parts[k]):
+                        nested.append(parts[k + 1])
+                        break
+    if depth < 3:
+        for inner in nested:
+            segments.extend(parse_shell(inner, depth + 1))
+    return segments
+
+
+def program_name(word):
+    name = word.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def git_invocations(words):
+    """Yield (subcommand, args) for each 'git' word, skipping git's global options."""
+    for i, w in enumerate(words):
+        if program_name(w) != "git":
+            continue
+        j = i + 1
+        while j < len(words) and words[j].startswith("-"):
+            j += 2 if words[j] in GIT_VALUE_OPTIONS else 1
+        if j < len(words):
+            yield words[j], words[j + 1:]
+
+
+def is_force_push(args):
+    options_done = False
+    for a in args:
+        if a.startswith("+"):  # +refspec forces that ref
+            return True
+        if a == "--":
+            options_done = True
+        elif options_done or not a.startswith("-"):
+            continue
+        elif a.startswith("--"):
+            name = a.split("=", 1)[0]  # git accepts abbreviated long options
+            if name.startswith("--mi"):
+                return True
+            if name.startswith("--for") and not name.startswith("--force-if"):
+                return True
+        elif "f" in a[1:].split("o", 1)[0]:  # -f, -uf; -o takes a value
+            return True
+    return False
+
+
+def check_bash(perms, command):
+    segments = parse_shell(command) or [(command, [])]
+    decisions, reasons = [], []
+    for raw, words in segments:
+        forms = [raw, " ".join(words)]
+        force = False
+        for sub, args in git_invocations(words):
+            forms.append(" ".join(["git", sub] + args))
+            force = force or (sub == "push" and is_force_push(args))
+        d = decide(perms, "Bash", forms)
+        if force:
+            d = "deny"
+            reasons.append(f"{raw!r} is a force push")
+        elif d == "allow":
+            # git options that write files or run programs; commands naming .env files
+            if any(w.startswith(("--ou", "--ext")) for w in words):
+                d = "ask"
+                reasons.append(f"{raw!r} can write a file or run a program")
+            elif any(is_env_file(w.split("=")[-1]) for w in words):
+                d = "ask"
+                reasons.append(f"{raw!r} names a .env file")
+        decisions.append(d)
+        reasons.append(f"{raw!r} -> {d}")
+    if decide(perms, "Bash", [command.strip()]) == "deny":
+        decisions.append("deny")
+    if UNSAFE_SHELL.search(command) and "allow" in decisions:
+        decisions.append("ask")
+        reasons.append("newline, '&', '$(', \"$'\", '${', backtick or redirect: never auto-allowed")
+    return decisions, reasons
 
 
 def check(ws, settings, tool, value):
     perms = settings.get("permissions", {})
-    values = split_shell(value) if tool == "Bash" else [value]
-    decisions = []
-    reasons = []
-    for v in values:
-        d = decide(perms, tool, v)
-        decisions.append(d)
-        reasons.append(f"{v!r} -> {d}")
-    if tool in EDIT_TOOLS:
-        rel = rel_to_ws(ws, value)
-        for glob in settings.get("protected_paths", []):
-            if fnmatch.fnmatch(rel, normalize_path(glob)):
-                decisions.append("ask")
-                reasons.append(f"{rel!r} matches protected path {glob!r}")
+    if tool == "Bash":
+        decisions, reasons = check_bash(perms, value)
+    elif tool in FILE_TOOLS:
+        candidates = path_candidates(ws, value)
+        decisions, reasons = [], []
+        for forms in candidates:
+            d = decide(perms, tool, forms)
+            if any(is_env_file(f) for f in forms):
+                d = "deny"
+                reasons.append(f"{forms[0]!r} is a .env file")
+            decisions.append(d)
+            reasons.append(f"{forms[0]!r} -> {d}")
+            if tool in EDIT_TOOLS:
+                for glob in settings.get("protected_paths", []):
+                    pattern = normalize_path(glob).lower()
+                    if fnmatch.fnmatch(forms[0].lower(), pattern):
+                        decisions.append("ask")
+                        reasons.append(f"{forms[0]!r} matches protected path {glob!r}")
+    else:
+        d = decide(perms, tool, [value])
+        decisions, reasons = [d], [f"{value!r} -> {d}"]
     final = max(decisions, key=lambda d: DECISION_RANK[d])
     return final, reasons
 
