@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".final-payload/**"
+      - ".final-payload-trigger"
 
 permissions:
   contents: write
@@ -65,7 +66,7 @@ jobs:
           for chunk in chunks:
               chunk.unlink()
           chunk_dir.rmdir()
-          Path(".github/workflows/apply-final-payload.yml").unlink()
+          Path(".final-payload-trigger").unlink()
           PY
       - name: Verify final ZIP contents
         run: |
