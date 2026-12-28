@@ -73,6 +73,10 @@ Role definitions live in `.agents/agents/`:
 
 These files define portable roles, not an execution runtime. The orchestrator must use the host platform's native subagent mechanism and pass role instructions when automatic discovery is unavailable.
 
+## Task-adaptive subagents
+
+The roster changes with the task; do not spawn the same generic agents for every request. The orchestrator identifies the domain and affected layers, selects relevant specialists, and writes a scoped packet for each. Every packet locks writable paths and lists allowed/forbidden actions, interfaces, verification and escalation conditions. All workers are prohibited from unapproved commits, pushes, deployments, production changes, destructive operations and secret access. Domain-specific safety gates apply (for example, no unapproved physical actuation for robotics or production deployment for cloud work). See [AGENT.md](AGENT.md#4a-task-adaptive-specialist-design) and the Essential Skill instructions for the full policy.
+
 ## Skills
 
 - **essential-skill** — task sizing, approval, parallel worker orchestration, verification, project memory and safe Git.
