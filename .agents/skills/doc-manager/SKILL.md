@@ -8,7 +8,7 @@ description: Portable project harness for coding agents. Discovers root instruct
 This skill gives any AI agent the same working environment as Claude Code. It has two parts:
 
 1. **Files**: `.agents/agents/` and `.agents/skills/` hold portable roles and skills; `.claude/` remains supported for rules, commands, settings and hooks.
-2. **Runtime**: `scripts/doc_manager.py`, a stdlib-only Python CLI (Windows, Linux, macOS, Python 3.8+) that any agent can call. It enforces the rules, which a markdown file cannot do on its own.
+2. **Runtime**: `scripts/doc_manager.py`, a stdlib-only Python CLI (Windows, Linux, macOS, Python 3.8+) that any agent can call. It adds an advisory permission check and runs hooks when the agent calls it. It is not a sandbox.
 
 Define the rules once in the repository and let every agent load them.
 
@@ -34,15 +34,15 @@ Define the rules once in the repository and let every agent load them.
 Do this once at the start of each session:
 
 ```bash
-python scripts/doc_manager.py init        # scaffold, only if missing; never overwrites
-python scripts/doc_manager.py validate    # fix any ERROR lines before work begins
-python scripts/doc_manager.py context     # load this output into the agent's instructions
+python .agents/skills/doc-manager/scripts/doc_manager.py init        # scaffold, only if missing; never overwrites
+python .agents/skills/doc-manager/scripts/doc_manager.py validate    # fix any ERROR lines before work begins
+python .agents/skills/doc-manager/scripts/doc_manager.py context     # load this output into the agent's instructions
 ```
 
 Before any shell command, file write, or other side effect that isn't clearly routine:
 
 ```bash
-python scripts/doc_manager.py check --tool Bash --input "git push origin main"
+python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push origin main"
 # exit 0 = allow, run it
 # exit 1 = ask, get the user's explicit confirmation first
 # exit 2 = deny, do not run it, explain why to the user
@@ -53,7 +53,7 @@ python scripts/doc_manager.py check --tool Bash --input "git push origin main"
 After each edit or command, run the hooks for that event:
 
 ```bash
-python scripts/doc_manager.py hook PostToolUse --tool Edit --input "src/app.py"
+python .agents/skills/doc-manager/scripts/doc_manager.py hook PostToolUse --tool Edit --input "src/app.py"
 # exit 2 means a hook blocked the action: stop, report the hook's output, and fix the cause
 ```
 
@@ -63,11 +63,13 @@ Some CLIs have no hook or permission system. The agent still follows the same pr
 
 ### Making the agent load this skill
 
-Put a short pointer in the root file or the tool's own instruction file, for example: "Before working here, run `python scripts/doc_manager.py context` and follow the rules it prints." This is the only setup step a new tool needs.
+Put a short pointer in the root file or the tool's own instruction file, for example: "Before working here, run `python .agents/skills/doc-manager/scripts/doc_manager.py context` and follow the rules it prints." This is the only setup step a new tool needs.
 
 ---
 
 ## 2. Operating rules
+
+**Precedence:** when `essential-skill` is in use, its task tiers decide planning and approval. S tasks skip R1 and R2; M and L tasks follow them. This replaces the fast track in Phase 1.
 
 These rules apply to every task in the project. They come from Essential_Skill and have been generalised so they don't depend on one vendor.
 
@@ -101,7 +103,7 @@ Planning is research first. Do not propose changes to a project you have not rea
 
 1. **Inspect the repository.** Check for existing AGENTS.md, CLAUDE.md, rules, lint configs, CI files, and READMEs. Reuse what's there. Note the stack, the entry points, and the main modules.
 
-2. **Get the reading list.** Run `python scripts/doc_manager.py sources`. It maps the detected stack to the official wiki or docs for that stack. Examples:
+2. **Get the reading list.** Run `python .agents/skills/doc-manager/scripts/doc_manager.py sources`. It maps the detected stack to the official wiki or docs for that stack. Examples:
    - A ROS workspace gets the ROS wiki (or ROS 2 docs), checked for package architecture, node, topic, and service design, launch files, and the ROS version the repo targets.
    - A web app gets the framework docs, plus OWASP and web.dev, checked for design flaws: auth, injection, access control, misconfiguration, rendering pitfalls, and performance.
    - Every project gets the Twelve-Factor App and the project's own docs and ADRs.
@@ -125,7 +127,7 @@ Keep the research in scope. Read only the sections the project's stack needs. St
 
 ### Phase 2: Skill matching and model tier
 
-1. After approval, run `python scripts/doc_manager.py discover`.
+1. After approval, run `python .agents/skills/doc-manager/scripts/doc_manager.py discover`.
 2. Read the `SKILL.md` of each matched skill before acting, and apply its rules from the start.
 3. Pick the model for each step with `doc_manager.py tier <level>`:
 
