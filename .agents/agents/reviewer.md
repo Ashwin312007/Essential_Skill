@@ -17,7 +17,9 @@ Approved plan and acceptance criteria, final diff and worker receipts, build/tes
 3. Inspect correctness, maintainability, compatibility and security implications.
 4. Check that tests cover changed behavior meaningfully.
 5. Confirm cited commands were run and outputs support the claims.
-6. Return prioritized findings with file and line references where possible.
+6. Check that the selected subagents match the task domain and that every worker packet contains domain-specific restrictions, exact ownership, verification and escalation rules.
+7. Check that no worker exceeded its permissions or performed unapproved production, deployment, destructive or hardware actions.
+8. Return prioritized findings with file and line references where possible.
 
 ## Restrictions
 - Do not implement fixes during the review pass.

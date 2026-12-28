@@ -2,6 +2,9 @@
 
 ## 0.1.0 (unreleased)
 
+### Added
+- Task-adaptive subagent rosters generated from task domains and workstreams, with domain-specific worker restrictions, file ownership, verification and escalation requirements.
+
 ### Security
 - The permission gate denies force pushes and `.env` / `.env.*` access in any folder, resolves `..` and symlinks, and no longer auto-allows chained, substituted or redirected commands.
 

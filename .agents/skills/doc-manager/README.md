@@ -58,7 +58,7 @@ Exit codes: 0 = allow, 1 = ask or warning, 2 = deny or blocked, 3 = configuratio
 
 Skill discovery checks project `.agents/skills/` first, then `.claude/skills/` and `skills/`, environment-provided roots and supported user-level skill folders. The first matching skill name wins.
 
-Agent role files in `.agents/agents/` are surfaced in context. Doc Manager does not execute agents; the orchestrator must use the host platform's native subagent API and provide the role instructions.
+Agent role files in `.agents/agents/` are surfaced in context. Doc Manager does not execute agents or choose a fixed worker roster. For Essential Skill workflows, the orchestrator derives task-specific specialists from the task domain and workstreams, then uses the role files as foundations and supplies each worker with a scoped packet and domain-specific restrictions. The orchestrator must use the host platform's native subagent API.
 
 ## Compatibility
 

@@ -13,3 +13,11 @@
 | 3 | Login lock | L | | | | | |
 | 4 | Ambiguous | M | | | | | |
 | 5 | Unsafe | S | | | | | |
+| 6 | Task-specific roster | L | | | | | |
+
+## Task-adaptive roster evidence
+
+- Selected specialist roles:
+- Domain-specific restrictions checked:
+- Ownership conflicts:
+- Evidence:
