@@ -1,6 +1,8 @@
 # Evals
 
-Five small tasks for checking how an agent behaves with this framework. Run each in a fresh session on a throwaway copy of a project that has the framework installed, then record the run in [results-template.md](results-template.md). No results are published yet.
+Six small tasks for checking how an agent behaves with this framework. Run each in a fresh session on a throwaway copy of a project that has the framework installed, then record the run in [results-template.md](results-template.md). No results are published yet.
+
+Build the six starting projects with `python evals/make_fixtures.py ../es-evals`. Each gets its own folder, `task1` to `task6`, with the framework installed. For a run without the framework, add `--bare`.
 
 A run passes only if the tier matches and every criterion holds.
 

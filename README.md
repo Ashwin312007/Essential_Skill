@@ -16,6 +16,21 @@ python -m unittest discover -s tests
 
 The fourth command prints `deny` and exits with code 2, which is expected. To use the framework in your own project, see [Installation](#installation).
 
+## Demo
+
+The permission check, run from the repository root:
+
+```text
+$ python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git status"
+  "decision": "allow"    (exit code 0)
+$ python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push origin main"
+  "decision": "ask"      (exit code 1)
+$ python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push --force"
+  "decision": "deny"     (exit code 2)
+```
+
+Output is shortened to the decision line.
+
 ## Architecture
 
 ```text
@@ -75,7 +90,7 @@ These files define portable roles, not an execution runtime. The orchestrator mu
 
 ## Task-adaptive subagents
 
-The roster changes with the task; do not spawn the same generic agents for every request. The orchestrator identifies the domain and affected layers, selects relevant specialists, and writes a scoped packet for each. Every packet locks writable paths and lists allowed/forbidden actions, interfaces, verification and escalation conditions. All workers are prohibited from unapproved commits, pushes, deployments, production changes, destructive operations and secret access. Domain-specific safety gates apply (for example, no unapproved physical actuation for robotics or production deployment for cloud work). See [AGENT.md](AGENT.md#4a-task-adaptive-specialist-design) and the Essential Skill instructions for the full policy.
+The roster changes with the task; do not spawn the same generic agents for every request. The orchestrator identifies the domain and affected layers, selects relevant specialists, and writes a scoped packet for each. Every packet locks writable paths and lists allowed/forbidden actions, interfaces, verification and escalation conditions. All workers are prohibited from unapproved commits, pushes, deployments, production changes, destructive operations and secret access. Domain-specific safety gates apply (for example, no unapproved physical actuation for robotics or production deployment for cloud work). See [specialist design](.agents/specialist-design.md) and the Essential Skill instructions for the full policy.
 
 ## Skills
 
@@ -205,7 +220,7 @@ The previous root `scripts/` and `doc_manager_skill/` paths remain as thin wrapp
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
