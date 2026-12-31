@@ -27,6 +27,8 @@ AGENT.md is canonical. AGENTS.md exists for tools that look specifically for tha
 
 High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
 
+A vague request ("make it faster", "clean up", "improve") is never S. Before editing, ask one focused question or state how you will measure the result.
+
 ## 3. Planning and approval
 
 For M and L, do not edit any file until the user approves the plan. If you cannot ask (headless or one-shot run), reply with the plan and your questions, then stop. Silence is not approval. The full workflow is in `.agents/skills/essential-skill/SKILL.md`; read it for every M or L task.

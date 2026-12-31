@@ -225,11 +225,14 @@ Rules:
 - Hooks time out after 60 seconds (set `"timeout"` per hook); a timeout blocks. Invalid settings exit 3.
 - A hook with exit code 2 blocks the action. A hook with any other non-zero exit code is reported as a warning.
 
+An `allow` rule matches the command as written: `VAR=value git diff`, `git -c ...` and `git -C <dir> ...` ask. So do commands with paths outside the project. Deleting a remote branch asks; only force pushes are denied.
+
 ### What the gate cannot catch
 
 The gate is **advisory, not a sandbox**. It matches text, only when the agent calls it. It does not catch, for example:
 
 - scripts, Makefile targets, package scripts or `python -c` that run `git push -f` or read `.env`
+- settings already in the repository's git config, such as `diff.external`
 - git aliases and config (`git -c alias.p="push -f" p`, `remote.<name>.push=+...`)
 - shell expansion that builds a command at run time (`$CMD`, `${IFS}`, `{a,b}`, variables, encoded strings)
 - commands that read many files without naming `.env` (`grep -r . .`, `tar`, `git stash -p`)
