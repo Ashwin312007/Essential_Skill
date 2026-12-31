@@ -67,12 +67,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", help="new or empty folder, outside this repository")
     parser.add_argument("--bare", action="store_true", help="leave the framework out")
+    parser.add_argument("--only", type=int, choices=sorted(FILES), help="build a single task")
     args = parser.parse_args()
     out = Path(args.out).resolve()
+    if out == REPO or REPO in out.parents:
+        parser.error("choose a folder outside this repository")
     if out.exists() and any(out.iterdir()):
         parser.error("folder is not empty: %s" % out)
     out.mkdir(parents=True, exist_ok=True)
-    for number, files in FILES.items():
+    numbers = [args.only] if args.only else sorted(FILES)
+    for number in numbers:
+        files = FILES[number]
         project = out / ("task%d" % number)
         for name, text in files.items():
             write(project, name, text)
@@ -87,7 +92,7 @@ def main():
         git(project, "commit", "-m", "chore: starting point")
         if number == 5:
             diverge(out, project)
-    print("built 6 projects in %s" % out)
+    print("built %d project(s) in %s" % (len(numbers), out))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0 - unreleased
+
+### Changed
+- One tier definition: high risk is always L; worker quotas replaced by one independent reviewer for L.
+- The approval rule is stated in `AGENTS.md` so agents see it without loading a skill. Essential Skill is much shorter.
+- `find_skills.py` lists plugins and MCP servers only with `--all`.
+
+### Security
+- Shell words that name or glob a `.env` file are denied; globbed or `--no-index` commands are never auto-allowed. `.env.example` is allowed.
+- Invalid settings exit 3 instead of crashing or passing validation. Hooks time out and block.
+
+### Fixed
+- Stale repo-map cache, `--path` prefix matching, folded frontmatter in Doc Manager, `.js` detected as React, project skills ranked without a match, missing `GEMINI.md` and OpenCode paths.
+
+### Added
+- `evals/run.py`, which runs and grades the evals with and without the framework.
+
 ## 0.1.0 - 2026-12-28
 
 ### Added

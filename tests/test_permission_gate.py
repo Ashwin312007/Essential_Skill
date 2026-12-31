@@ -62,7 +62,7 @@ class GateTest(TempProject):
     def test_writing_or_secret_reading_is_not_auto_allowed(self):
         self.assert_all("Bash", "ask", [
             "git diff > out", "git log --output=out", "git diff --ext-diff",
-            "git diff --no-index /dev/null .env",
+            "git diff --no-index /dev/null README.md",
         ])
 
     def test_ansi_c_quoting_cannot_hide_a_command(self):

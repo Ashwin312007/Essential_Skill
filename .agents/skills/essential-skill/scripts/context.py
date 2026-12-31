@@ -59,8 +59,9 @@ def list_files(ws):
 
 
 def fingerprint(path):
-    st = os.stat(path)
-    return f"{int(st.st_mtime)}:{st.st_size}"
+    # content hash: timestamps miss same-size edits made within one tick
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
 
 
 def symbols(path, ext):
@@ -176,7 +177,8 @@ def cmd_show(ws, max_lines, path):
         keep, on = [], False
         for r in body:
             if not r.startswith("  "):
-                on = r.rstrip("/").startswith(norm_path) or norm_path in (".", "")
+                folder = r.rstrip("/")
+                on = norm_path in (".", "") or folder == norm_path or folder.startswith(norm_path + "/")
             if on:
                 keep.append(r)
         body = keep
@@ -219,7 +221,7 @@ def cmd_stale(ws):
     stale = []
     for rel, e in cache.items():
         absf = os.path.join(ws, rel)
-        if not os.path.exists(absf) or fingerprint(absf) != e["fp"]:
+        if not os.path.isfile(absf) or fingerprint(absf) != e["fp"]:
             stale.append(rel)
     print("\n".join(stale) if stale else "map is fresh")
 

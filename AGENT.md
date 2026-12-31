@@ -19,70 +19,21 @@ AGENT.md is canonical. AGENTS.md exists for tools that look specifically for tha
 
 ## 2. Task sizing
 
-Classify every task before acting.
-
-| Tier | Trigger | Required workflow |
+| Tier | When | Workflow |
 |---|---|---|
-| S — Direct | One small, obvious, low-risk change | Inspect, edit, verify and report |
-| M — Planned | 2–5 files, meaningful logic changes or one contained feature | Research, plan, approval, at least 2 distinct workers, integrate, verify, update memory and commit |
-| L — Orchestrated | 6+ files, multiple areas, broad refactor or high risk | Research, wave plan, approval, at least 5 distinct workers, integrate, verify, independent review, update memory and commit |
+| S | One small, obvious, low-risk change | Edit, verify, report. No plan or workers. |
+| M | New behaviour or option, or a contained change over 2-5 files | Short plan, approval, implement, test, update docs |
+| L | 6+ files, several areas, or high risk at any size | Wave plan, approval, implement, test, update docs, independent review |
 
-Use risk as well as file count. Upgrade when discovery reveals more scope. Do not downgrade after presenting a plan or use the heavy workflow for a trivial edit.
+High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
 
 ## 3. Planning and approval
 
-For M/L tasks, do not edit files or run non-routine side-effect commands until the user explicitly approves the plan.
-
-The plan must include:
-- Objective and measurable success criteria.
-- Repository findings and relevant authoritative sources.
-- Complexity tier and model tier for each work package.
-- Exact files each worker may modify.
-- Distinct task, deliverable and verification command for every worker.
-- Wave dependencies, retry budget and integration strategy.
-- Risks, unresolved questions and paths requiring extra approval.
-
-Ask one focused question when a material requirement is unclear. Never invent requirements, interfaces, credentials, test results or user approval. After two rejected plans, stop re-planning and ask for exact preferred steps.
+For M and L, do not edit any file until the user approves the plan. If you cannot ask (headless or one-shot run), reply with the plan and your questions, then stop. Silence is not approval. The full workflow is in `.agents/skills/essential-skill/SKILL.md`; read it for every M or L task.
 
 ## 4. Subagent orchestration
 
-Reusable roles live in `.agents/agents/`:
-- planner.md
-- researcher.md
-- implementer.md
-- test-engineer.md
-- documentation.md
-- reviewer.md
-
-These are portable instruction files, not an automatic subagent runtime. Use the host platform's native subagent mechanism. If it does not discover this directory, read the relevant role file and include its instructions in the worker packet.
-
-Worker minimums:
-- S: no mandatory workers.
-- M: at least 2 distinct workers; aim for 3.
-- L: at least 5 distinct workers.
-
-Every worker needs a real, independent deliverable. Do not duplicate assignments or invent busywork to satisfy the minimum. Split by component, layer or responsibility.
-
-A worker packet must state:
-- Task and success check.
-- Owned files (write access) and reference files (read-only).
-- Relevant interfaces and upstream outputs.
-- Relevant skill instructions.
-- Verification command and expected evidence.
-
-Workers in the same wave must not own overlapping files. Launch independent workers in the same wave together; put dependent packages in later waves. The orchestrator owns integration and resolves interface conflicts.
-
-Require this receipt from every worker:
-
-```text
-Status: PASS | BLOCKED
-Files modified: <owned paths>
-Summary: <2–4 lines>
-Verification: <command> -> <actual result>
-Notes/blockers: <errors or interface changes>
-```
-
-Maximum two retries per worker. Escalate the model tier on the second retry when possible. If still blocked, stop and report the blocker. Never claim a worker ran when the platform did not execute it.
+Delegate only independent packages; L work needs one independent review. Reusable roles live in `.agents/agents/` (planner, researcher, implementer, test-engineer, documentation, reviewer). They are instructions, not a runtime. Never claim a worker ran when it did not.
 
 ## 5. Skills
 
@@ -177,7 +128,3 @@ Commit: <hash and message, or none>
 Push: <yes/no>
 Follow-ups: <remaining work, or none>
 ```
-
-## 12. Specialist design
-
-For M/L tasks, follow [specialist design](.agents/specialist-design.md) before spawning workers.

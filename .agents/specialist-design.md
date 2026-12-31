@@ -6,7 +6,7 @@ For every M/L task, derive the worker roster from the actual task domain and del
 2. Break the goal into distinct workstreams and identify the expertise each workstream needs.
 3. Select or define one specialist per workstream. Use the role files in `.agents/agents/` as operating foundations, then specialize the worker packet with domain-specific expertise, exact deliverables and restrictions.
 4. If a specialist role will be reused, create/update a focused role file under `.agents/agents/` only when it adds durable value. For one-off roles, define them in the approved plan/worker packet; do not clutter the repository with temporary agents.
-5. Ensure the final roster satisfies the tier's worker minimum with genuinely independent work. If the work is too small to support that many useful workers, lower the tier or explain the exception rather than fabricate assignments.
+5. Use only as many specialists as there are genuinely independent packages. There is no worker quota beyond one independent reviewer for L tasks.
 
 ### Domain-to-specialist examples
 
