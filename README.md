@@ -188,6 +188,14 @@ python .agents/skills/essential-skill/scripts/find_skills.py . --all   # also li
 
 Python 3.8 or newer is required. The scripts use the standard library only.
 
+### Uninstall
+
+Delete `.agents/`, and `AGENT.md`, `AGENTS.md` if the install created them. `.essential/` and `.claude/` hold your project memory and settings, so check them before deleting.
+
+### Measure it
+
+`python evals/run.py` compares an agent with and without the framework. See [evals](evals/README.md).
+
 ### Review settings before running hooks
 
 Hooks in `.claude/settings.json` run as shell commands with your permissions. A cloned project can ship its own settings, so read that file before running `doc_manager.py hook` (or letting an agent run it).

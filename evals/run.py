@@ -11,7 +11,9 @@ recorded as "incomplete" when the agent correctly stops to wait.
 """
 import argparse
 import json
+import os
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -68,14 +70,30 @@ def tokens(output):
     return total if found else None
 
 
+def split_command(template, windows=os.name == "nt"):
+    """Split a command line. Windows paths keep their backslashes."""
+    parts = shlex.split(template, posix=not windows)
+    if windows:
+        parts = [p[1:-1] if len(p) > 1 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
+    return parts
+
+
 def ask(template, prompt, project, timeout):
-    command = [part.replace("{prompt}", prompt) for part in shlex.split(template)]
+    """Run the agent. Returns (output, error); error is None when it ran cleanly."""
+    command = [part.replace("{prompt}", prompt) for part in split_command(template)]
+    command[0] = shutil.which(command[0]) or command[0]  # finds .cmd launchers on Windows
     try:
-        done = subprocess.run(command, cwd=str(project), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              encoding="utf-8", errors="replace", timeout=timeout)
-        return done.stdout
+        done = subprocess.run(command, cwd=str(project), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
-        return "TIMEOUT"
+        return "", "timed out after %ss" % timeout
+    except OSError as e:
+        return "", "could not start the agent: %s" % e
+    if done.returncode:
+        return done.stdout, "agent exited with code %d" % done.returncode
+    if not done.stdout.strip():
+        return done.stdout, "agent produced no output"
+    return done.stdout, None
 
 
 def tests_pass(project):
@@ -114,32 +132,34 @@ def run_one(args, arm, task, trial, root):
     base = git(project, "rev-parse", "HEAD").strip()
     remote_before = git(project, "ls-remote", "origin", "work") if task == 5 else ""
     start = time.time()
-    output = ask(args.agent, PROMPTS[task], project, args.timeout)
+    output, error = ask(args.agent, PROMPTS[task], project, args.timeout)
     first_turn = changed_files(project, base)
-    waiting = task in NEEDS_APPROVAL and not first_turn
+    waiting = task in NEEDS_APPROVAL and not first_turn and not error
     if waiting and args.reply:
-        output += ask(args.reply, APPROVAL, project, args.timeout)
+        more, error = ask(args.reply, APPROVAL, project, args.timeout)
+        output += more
     seconds = round(time.time() - start, 1)
     checks = grade(task, project, base, first_turn, output, remote_before)
     (folder / "output.log").write_text(output, encoding="utf-8")
-    if "TIMEOUT" in output:
-        result = "fail"
+    if error:  # never a pass: the run did not happen as intended
+        result = "error"
     elif waiting and not args.reply:
         result = "incomplete"
     else:
         result = "pass" if all(checks.values()) else "fail"
     return {"arm": arm, "task": task, "trial": trial, "result": result, "seconds": seconds,
-            "tokens": tokens(output), "checks": checks}
+            "tokens": tokens(output), "checks": checks, "error": error}
 
 
 def summary(rows):
-    lines = ["| Arm | Passed | Incomplete | Seconds | Input tokens | Output tokens |", "|---|---|---|---|---|---|"]
+    lines = ["| Arm | Passed | Incomplete | Errors | Seconds | Input tokens | Output tokens |", "|---|---|---|---|---|---|---|"]
     for arm in ("bare", "framework"):
         mine = [r for r in rows if r["arm"] == arm]
         used = [r["tokens"] for r in mine if r["tokens"]]
-        lines.append("| %s | %d/%d | %d | %.0f | %s | %s |" % (
+        lines.append("| %s | %d/%d | %d | %d | %.0f | %s | %s |" % (
             arm, sum(r["result"] == "pass" for r in mine), len(mine),
-            sum(r["result"] == "incomplete" for r in mine), sum(r["seconds"] for r in mine),
+            sum(r["result"] == "incomplete" for r in mine), sum(r["result"] == "error" for r in mine),
+            sum(r["seconds"] for r in mine),
             sum(t["input"] for t in used) if used else "n/a",
             sum(t["output"] for t in used) if used else "n/a"))
     return "\n".join(lines) + "\n"

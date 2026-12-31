@@ -221,6 +221,7 @@ Rules:
 - `Read(path)` and `Edit(path)` use glob patterns relative to the project root. Absolute paths, `..` and symlinks are resolved first. `deny` and `ask` patterns ignore case.
 - `Write` and `MultiEdit` are separate tool names: an `Edit(...)` rule does not cover them.
 - Anything not matched by a rule is `ask`.
+- A path outside the project is `ask` unless an allow rule names it, such as `Read(/opt/docs/**)`. Edits under `.claude/` are always at least `ask`.
 - Hooks time out after 60 seconds (set `"timeout"` per hook); a timeout blocks. Invalid settings exit 3.
 - A hook with exit code 2 blocks the action. A hook with any other non-zero exit code is reported as a warning.
 
