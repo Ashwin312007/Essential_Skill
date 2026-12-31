@@ -18,7 +18,7 @@ User request, accepted constraints, repository map and Git state, relevant skill
 4. Split the work into independent packages with distinct deliverables.
 5. Assign every writable file to one worker per wave.
 6. Identify dependencies, interface contracts, risks and success criteria.
-7. Respect worker minimums without creating artificial work.
+7. Delegate only independent packages; include one independent reviewer for L. Never create artificial work.
 
 ## Restrictions
 - Read-only: do not modify project files or run side-effect commands.

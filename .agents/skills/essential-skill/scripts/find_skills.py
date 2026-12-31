@@ -45,11 +45,22 @@ def detect_project_keywords(workspace_dir):
         lowered = filename.lower()
         if lowered in file_mapping:
             keywords.update(file_mapping[lowered])
+        if lowered == 'package.json':
+            data = _read_json(os.path.join(workspace_dir, filename))
+            if isinstance(data, dict):
+                deps = {}
+                for section in ('dependencies', 'devDependencies'):
+                    if isinstance(data.get(section), dict):
+                        deps.update(data[section])
+                keywords.update(kw for dep, kw in (('react', 'react'), ('next', 'nextjs'), ('vue', 'vue'),
+                                                   ('svelte', 'svelte')) if dep in deps)
 
         _, ext = os.path.splitext(lowered)
         if ext == '.py':
             keywords.add('python')
-        elif ext in ('.js', '.jsx'):
+        elif ext == '.js':
+            keywords.add('javascript')
+        elif ext == '.jsx':
             keywords.update(['javascript', 'react'])
         elif ext in ('.ts', '.tsx'):
             keywords.update(['typescript', 'react'])
@@ -85,7 +96,9 @@ def detect_project_keywords(workspace_dir):
             _, ext = os.path.splitext(lowered)
             if ext == '.py':
                 keywords.add('python')
-            elif ext in ('.js', '.jsx'):
+            elif ext == '.js':
+                keywords.add('javascript')
+            elif ext == '.jsx':
                 keywords.update(['javascript', 'react'])
             elif ext in ('.ts', '.tsx'):
                 keywords.update(['typescript', 'react'])
@@ -217,10 +230,12 @@ def get_skill_roots(workspace_dir, plugin_roots):
         os.path.join(workspace_dir, '.claude', 'skills'),
         os.path.join(workspace_dir, 'skills'),
         os.path.join(workspace_dir, '.gemini', 'skills'),
+        os.path.join(workspace_dir, '.opencode', 'skills'),
         SKILLS_DIR,
         os.path.join(home, '.agents', 'skills'),
         os.path.join(home, '.claude', 'skills'),
         os.path.join(home, '.gemini', 'config', 'skills'),
+        os.path.join(home, '.config', 'opencode', 'skills'),
     ]
     for proot in plugin_roots:
         try:
@@ -423,6 +438,8 @@ def main():
 
     parser = argparse.ArgumentParser(description='Recommend skills, plugins and MCP servers for a project.')
     parser.add_argument('workspace', nargs='?', default=os.getcwd(), help='project directory (default: current)')
+    parser.add_argument('--all', action='store_true',
+                        help='also list plugins and MCP servers (reads agent config files in your home folder)')
     args = parser.parse_args()
     workspace = os.path.abspath(args.workspace)
     if not os.path.isdir(workspace):
@@ -450,7 +467,7 @@ def main():
             print(f"   Description: {m['description']}")
             print(f"   Path: file:///{m['path'].replace(os.sep, '/')}")
 
-    plugins = find_plugins(plugin_roots, keywords)
+    plugins = find_plugins(plugin_roots, keywords) if args.all else []
     if plugins:
         print(f"\nInstalled plugins ({len(plugins)}):")
         for idx, p in enumerate(plugins[:15], 1):
@@ -470,7 +487,7 @@ def main():
                 print(f"   Description: {p['description']}")
             print(f"   Path: file:///{p['path'].replace(os.sep, '/')}")
 
-    mcps = find_mcps(workspace, plugin_roots, keywords)
+    mcps = find_mcps(workspace, plugin_roots, keywords) if args.all else []
     if mcps:
         print(f"\nAvailable MCP servers ({len(mcps)}):")
         for idx, m in enumerate(mcps[:15], 1):

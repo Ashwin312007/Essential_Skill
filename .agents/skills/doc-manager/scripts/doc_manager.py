@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""doc_manager: a CLI-agnostic project harness.
+"""doc_manager: a small, CLI-agnostic project helper.
 
-Replicates the parts of the Claude Code harness that matter for a project:
+What it does:
   - root instructions (AGENTS.md or CLAUDE.md)
   - portable roles and skills (.agents/agents, .agents/skills), plus legacy .claude rules and settings
   - skill discovery (.agents/skills, .claude/skills, skills/, plus shared skill folders)
@@ -17,8 +17,8 @@ Any agent or CLI can call it. Typical integration:
   python doc_manager.py hook PostToolUse --tool Edit --input "src/app.py"
 
 The permission check is advisory string matching, not a sandbox: it cannot see
-what a script, alias or program does when it runs. Force pushes and .env files
-are always denied.
+what a script, alias or program does when it runs. It denies force pushes, file
+access to .env files, and shell words that name (or glob) one.
 
 Exit codes: 0 ok / allow, 1 ask or warnings, 2 deny or blocked, 3 config error.
 """
@@ -27,6 +27,7 @@ import fnmatch
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -34,7 +35,9 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-ROOT_CANDIDATES = ["AGENT.md", "AGENTS.md", "CLAUDE.md"]
+ROOT_CANDIDATES = ["AGENT.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md"]
+ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template", ".env.dist"}
+HOOK_TIMEOUT = 60
 AGENTS_DIR = ".agents"
 CLAUDE_DIR = ".claude"
 SUBDIRS = ["rules", "commands", "skills", "agents", "hooks"]
@@ -50,7 +53,7 @@ DEFAULT_SETTINGS = {
     "permissions": {
         "allow": ["Bash(git status)", "Bash(git diff:*)", "Bash(git log:*)", "Read"],
         "ask": ["Bash(git push:*)", "Bash(rm:*)", "Bash(npm install:*)", "Bash(pip install:*)"],
-        "deny": ["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"],  # .env and force push are also built in
+        "deny": ["Read(./secrets/**)"],  # .env and force push are built in
     },
     "protected_paths": ["migrations/**", "generated/**"],
     "hooks": {"PostToolUse": []},
@@ -82,7 +85,7 @@ FILE_KEYWORDS = {
 }
 EXT_KEYWORDS = {
     ".py": {"python"},
-    ".js": {"javascript", "react"},
+    ".js": {"javascript"},
     ".jsx": {"javascript", "react"},
     ".ts": {"typescript"},
     ".tsx": {"typescript", "react"},
@@ -156,6 +159,46 @@ def find_root(ws):
     return None
 
 
+def settings_errors(user):
+    """Return schema problems in a parsed settings file."""
+    if not isinstance(user, dict):
+        return ["top level must be an object"]
+    errors = []
+
+    def strings(value):
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+    perms = user.get("permissions", {})
+    if not isinstance(perms, dict):
+        errors.append("'permissions' must be an object")
+    else:
+        errors += [f"'permissions.{k}' must be a list of strings"
+                   for k in ("allow", "ask", "deny") if k in perms and not strings(perms[k])]
+    if not strings(user.get("protected_paths", [])):
+        errors.append("'protected_paths' must be a list of strings")
+    if not isinstance(user.get("model_tiers", {}), dict):
+        errors.append("'model_tiers' must be an object")
+    hooks = user.get("hooks", {})
+    if not isinstance(hooks, dict):
+        return errors + ["'hooks' must be an object"]
+    for event, entries in hooks.items():
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            errors.append(f"'hooks.{event}' must be a list of objects")
+            continue
+        for e in entries:
+            for key in ("command", "matcher"):
+                if not isinstance(e.get(key, ""), str):
+                    errors.append(f"'hooks.{event}.{key}' must be a string")
+            timeout = e.get("timeout", HOOK_TIMEOUT)
+            if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+                errors.append(f"'hooks.{event}.timeout' must be a positive number")
+            try:
+                re.compile(str(e.get("matcher", "")))
+            except re.error:
+                errors.append(f"'hooks.{event}.matcher' is not a valid pattern")
+    return errors
+
+
 def load_settings(ws):
     """Merge .claude/settings.json over defaults. Missing file means defaults."""
     merged = json.loads(json.dumps(DEFAULT_SETTINGS))
@@ -163,9 +206,12 @@ def load_settings(ws):
     if not p.is_file():
         return merged
     try:
-        user = json.loads(p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
+        user = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
         die(f"invalid JSON in {p}: {e}")
+    errors = settings_errors(user)
+    if errors:
+        die(f"invalid settings in {p}: {'; '.join(errors)}")
     for key, value in user.items():
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
             merged[key].update(value)
@@ -178,15 +224,37 @@ FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
 
 
 def parse_frontmatter(text):
-    m = FRONTMATTER.match(text)
-    if not m:
+    """Read top-level 'key: value' pairs, including values spread over several lines.
+
+    Covers the YAML that skill files use (plain, quoted, '>' and '|' values),
+    not the whole language.
+    """
+    found = FRONTMATTER.match(text.lstrip("\ufeff"))
+    if not found:
         return None
-    meta = {}
-    for line in m.group(1).splitlines():
-        if ":" in line and not line[:1].isspace():
-            k, v = line.split(":", 1)
-            meta[k.strip().lower()] = v.strip().strip('"').strip("'")
-    return meta
+    fields, key = {}, None
+    for line in found.group(1).split('\n'):
+        match = re.match(r'([A-Za-z_][\w-]*):(?:\s+(.*))?$', line.rstrip())
+        if match:
+            key = match.group(1).lower()
+            fields[key] = [(match.group(2) or '').strip()]
+        elif key and (not line.strip() or line[:1] in (' ', '\t')):
+            fields[key].append(line.strip())
+        else:
+            key = None
+
+    metadata = {}
+    for key, lines in fields.items():
+        first, rest = lines[0], lines[1:]
+        if re.match(r'[|>][+\-0-9]*(\s+#.*)?$', first):
+            joiner = '\n' if first.startswith('|') else ' '
+            value = joiner.join(line for line in rest if line).strip()
+        else:
+            value = ' '.join(line for line in lines if line)
+            if len(value) > 1 and value[0] == value[-1] and value[0] in '"\'':
+                value = value[1:-1]
+        metadata[key] = value
+    return metadata
 
 
 def first_line(path):
@@ -207,6 +275,8 @@ def skill_search_paths(ws):
         (ws / AGENTS_DIR / "skills", True),
         (ws / CLAUDE_DIR / "skills", True),
         (ws / "skills", True),
+        (ws / ".opencode" / "skills", True),
+        (ws / ".gemini" / "skills", True),
     ]
     env = os.environ.get("DOC_MANAGER_SKILL_PATHS", "")
     for raw in env.split(os.pathsep):
@@ -217,6 +287,7 @@ def skill_search_paths(ws):
         (home / ".agents" / "skills", False),
         (home / CLAUDE_DIR / "skills", False),
         (home / ".gemini" / "config" / "skills", False),
+        (home / ".config" / "opencode" / "skills", False),
     ]
     result, seen = [], set()
     for path, owned in pairs:
@@ -252,15 +323,28 @@ def list_skills(ws):
 def detect_keywords(ws, limit=300):
     kws, seen = set(), 0
     for root, dirs, files in os.walk(ws):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS]
-        for f in files:
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        for f in sorted(files):
             seen += 1
             if seen > limit:
                 return kws
             low = f.lower()
             kws |= FILE_KEYWORDS.get(low, set())
             kws |= EXT_KEYWORDS.get(Path(low).suffix, set())
+            if low == "package.json":
+                kws |= package_keywords(Path(root) / f)
     return kws
+
+
+def package_keywords(path):
+    """Frameworks named in package.json dependencies."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        deps = {**data.get("dependencies", {}), **data.get("devDependencies", {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
+    names = {"react": "react", "next": "nextjs", "vue": "vue", "svelte": "svelte"}
+    return {kw for dep, kw in names.items() if dep in deps}
 
 
 def score_skill(skill, kws):
@@ -273,7 +357,7 @@ def score_skill(skill, kws):
         elif len(kw) >= 4 and kw in name + " " + desc:  # avoid 'go'/'c' substring noise
             score += 1
             hits.append(kw)
-    if skill["project"]:
+    if skill["project"] and score:  # a boost for matches, never a match by itself
         score += 5
         hits.append("project-owned")
     return score, hits
@@ -313,11 +397,35 @@ def path_candidates(ws, value):
 
 
 def is_env_file(path):
-    """True for .env and .env.* in any folder."""
+    """True for .env and .env.* in any folder, except templates such as .env.example."""
     name = path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
     # Windows opens ".ENV", ".env." and ".env::$DATA" as .env.
     name = name.split(":", 1)[0].rstrip(". ").lower()
+    if name in ENV_TEMPLATES:
+        return False
     return name == ".env" or name.startswith(".env.")
+
+
+GLOB_CHARS = re.compile(r"[*?\[{]")
+
+
+def word_reaches_env(word):
+    """True if a shell word names a .env file, or is a glob that can expand to one."""
+    # --file=.env, HEAD:.env, @.env
+    for part in [word] + re.split(r"[=:@]", word):
+        if is_env_file(part):
+            return True
+        name = part.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        # a shell only matches dotfiles when the pattern itself starts with a dot
+        if name.startswith((".", "{")) and GLOB_CHARS.search(name):
+            expanded = [name]
+            brace = re.match(r"(.*?)\{([^{}]*)\}(.*)$", name)
+            if brace:
+                expanded = [brace.group(1) + x + brace.group(3) for x in brace.group(2).split(",")]
+            for pattern in expanded:
+                if any(fnmatch.fnmatchcase(c, pattern) for c in (".env", ".env.local", ".env.production")):
+                    return True
+    return False
 
 
 # ----------------------------------------------------------- permissions
@@ -502,6 +610,10 @@ def check_bash(perms, command):
             forms.append(" ".join(["git", sub] + args))
             force = force or (sub == "push" and is_force_push(args))
         d = decide(perms, "Bash", forms)
+        printer = bool(words) and program_name(words[0]) in ("echo", "printf")
+        if not printer and any(word_reaches_env(w) for w in words):
+            d = "deny"
+            reasons.append(f"{raw!r} names or globs a .env file")
         if force:
             d = "deny"
             reasons.append(f"{raw!r} is a force push")
@@ -510,9 +622,9 @@ def check_bash(perms, command):
             if any(w.startswith(("--ou", "--ext")) for w in words):
                 d = "ask"
                 reasons.append(f"{raw!r} can write a file or run a program")
-            elif any(is_env_file(w.split("=")[-1]) for w in words):
+            elif "--no-index" in words or any(GLOB_CHARS.search(w) for w in words):
                 d = "ask"
-                reasons.append(f"{raw!r} names a .env file")
+                reasons.append(f"{raw!r} can reach files outside what the rule names")
         decisions.append(d)
         reasons.append(f"{raw!r} -> {d}")
     if decide(perms, "Bash", [command.strip()]) == "deny":
@@ -659,6 +771,27 @@ def cmd_check(ws, args):
     return DECISION_EXIT[decision]
 
 
+def run_hook(cmd, ws, payload, env, timeout):
+    """Run a hook; return (exit code, stdout, stderr). A timeout blocks (exit 2)."""
+    extra = {} if os.name == "nt" else {"start_new_session": True}
+    proc = subprocess.Popen(cmd, shell=True, cwd=str(ws), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, encoding="utf-8", errors="replace", env=env, **extra)
+    try:
+        out, err = proc.communicate(payload, timeout=timeout)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        # kill the shell's children too, or they keep the pipes open
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        proc.communicate()
+        return 2, "", f"hook timed out after {timeout}s"
+
+
 def cmd_hook(ws, args):
     settings = load_settings(ws)
     entries = settings.get("hooks", {}).get(args.event, [])
@@ -675,16 +808,15 @@ def cmd_hook(ws, args):
         if not cmd:
             continue
         env = {**os.environ, "DM_EVENT": args.event, "DM_TOOL": args.tool or "", "DM_INPUT": args.input or ""}
-        r = subprocess.run(cmd, shell=True, cwd=str(ws), input=payload, text=True,
-                           capture_output=True, env=env)
-        print(f"[hook] {cmd} -> exit {r.returncode}")
-        if r.stdout.strip():
-            print(r.stdout.rstrip())
-        if r.stderr.strip():
-            print(r.stderr.rstrip(), file=sys.stderr)
-        if r.returncode == 2:
+        code, out, err = run_hook(cmd, ws, payload, env, entry.get("timeout", HOOK_TIMEOUT))
+        print(f"[hook] {cmd} -> exit {code}")
+        if out.strip():
+            print(out.rstrip())
+        if err.strip():
+            print(err.rstrip(), file=sys.stderr)
+        if code == 2:
             worst = 2  # block, matching Claude Code's convention
-        elif r.returncode != 0:
+        elif code != 0:
             worst = max(worst, 1)
     return worst
 
@@ -726,7 +858,7 @@ def cmd_validate(ws, _args):
     problems, warnings = [], []
     root = find_root(ws)
     if not root:
-        problems.append("no AGENTS.md or CLAUDE.md at workspace root")
+        problems.append("no AGENT.md, AGENTS.md, CLAUDE.md or GEMINI.md at workspace root")
     else:
         n = len(root.read_text(encoding="utf-8").splitlines())
         if n > ROOT_LINE_WARN:
@@ -734,7 +866,7 @@ def cmd_validate(ws, _args):
     try:
         load_settings(ws)
     except SystemExit:
-        problems.append(".claude/settings.json is invalid JSON")
+        problems.append(".claude/settings.json is invalid (details above)")
     for base in (ws / AGENTS_DIR, ws / CLAUDE_DIR):
         for sub in ("rules", "commands", "agents"):
             d = base / sub
@@ -743,8 +875,8 @@ def cmd_validate(ws, _args):
                     if not f.read_text(encoding="utf-8").strip():
                         warnings.append(f"empty file: {f.relative_to(ws).as_posix()}")
 
-    for skills_dir in (ws / AGENTS_DIR / "skills", ws / CLAUDE_DIR / "skills", ws / "skills"):
-        if not skills_dir.is_dir():
+    for skills_dir, owned in skill_search_paths(ws):
+        if not owned:
             continue
         for d in skills_dir.iterdir():
             sk = d / SKILL_FILE

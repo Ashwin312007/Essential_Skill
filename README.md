@@ -68,10 +68,10 @@ Essential_Skill/
 | Tier | Typical scope | Workflow |
 |---|---|---|
 | **S — Direct** | One small, obvious, low-risk change | Inspect, edit, verify and report |
-| **M — Planned** | 2–5 files or meaningful logic in one area | Research, approved plan, at least 2 distinct workers, integrate, verify, update memory and commit |
-| **L — Orchestrated** | 6+ files, multiple areas, broad refactor or high risk | Approved wave plan, at least 5 distinct workers, integrate, independently review, verify, update memory and commit |
+| **M — Planned** | New behaviour or option, or a contained change over 2–5 files | Short plan, approval, implement, test, update docs |
+| **L — Orchestrated** | 6+ files, several areas, or high risk at any size (auth, data, migrations, public API, deployment, hardware) | Wave plan, approval, implement, test, update docs, independent review |
 
-Classify using risk as well as file count. Do not spawn workers for busywork or downgrade a task after presenting its plan.
+High risk is always L, even in one file. Workers are used only for independent packages; there is no quota beyond one independent reviewer for L. Do not downgrade a task after presenting its plan.
 
 ## Reusable subagents
 
@@ -94,7 +94,7 @@ The roster changes with the task; do not spawn the same generic agents for every
 
 ## Skills
 
-- **essential-skill** — task sizing, approval, parallel worker orchestration, verification, project memory and safe Git.
+- **essential-skill** — task sizing, approval, optional parallel workers, verification, project memory and safe Git.
 - **doc-manager** — initialization, context assembly, skill discovery, permission checks, hooks, model tiers, source recommendations and validation.
 
 Doc Manager treats `.agents/agents/` and `.agents/skills/` as first-class project locations and retains compatibility with `.claude/` and `skills/`.
@@ -155,7 +155,7 @@ cp -R .agents/skills/essential-skill ~/.claude/skills/essential-skill
 cp -R .agents/skills/doc-manager ~/.claude/skills/doc-manager
 ```
 
-For Gemini CLI and other clients, use that client's documented skill directory. Skill format is portable, but discovery paths and subagent APIs differ.
+OpenCode reads `.agents/skills/` in a project; its user-level folder is `~/.config/opencode/skills/`. Shared installs carry the skills only: the handbook and role files stay project-level and are optional. For Gemini CLI and other clients, use that client's documented skill directory. Skill format is portable, but discovery paths and subagent APIs differ.
 
 ## Commands
 
@@ -183,6 +183,7 @@ Project memory and skill discovery:
 python .agents/skills/essential-skill/scripts/context.py init --ws .
 python .agents/skills/essential-skill/scripts/context.py show --ws .
 python .agents/skills/essential-skill/scripts/find_skills.py /path/to/workspace
+python .agents/skills/essential-skill/scripts/find_skills.py . --all   # also list plugins and MCP servers
 ```
 
 Python 3.8 or newer is required. The scripts use the standard library only.

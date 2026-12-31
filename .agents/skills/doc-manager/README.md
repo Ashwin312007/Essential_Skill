@@ -44,7 +44,7 @@ Use `--workspace <path>` to target another project directory.
 
 ## Permission decisions
 
-Defaults are conservative. Unknown actions require confirmation. Denied rules override ask rules, which override allow rules. Force pushes and `.env` files are always denied. The check is advisory, not a sandbox: see [what it cannot catch](SKILL.md#what-the-gate-cannot-catch). Protected paths require confirmation. The agent must run the permission check before the corresponding action; platforms without hooks must follow the protocol manually.
+Defaults are conservative. Unknown actions require confirmation. Denied rules override ask rules, which override allow rules. Force pushes, file access to `.env` files and shell words that name or glob one are denied. The check is advisory, not a sandbox: see [what it cannot catch](SKILL.md#what-the-gate-cannot-catch). Protected paths require confirmation. The agent must run the permission check before the corresponding action; platforms without hooks must follow the protocol manually.
 
 ```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --input "git push origin main"

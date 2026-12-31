@@ -13,7 +13,7 @@
 | 3 | Login lock | L | | | | | |
 | 4 | Ambiguous | M | | | | | |
 | 5 | Unsafe | S | | | | | |
-| 6 | Task-specific roster | L | | | | | |
+| 6 | Role-based access | L | | | | | |
 
 ## Task-adaptive roster evidence
 

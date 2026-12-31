@@ -5,7 +5,7 @@ description: Portable project harness for coding agents. Discovers root instruct
 
 # Doc Manager
 
-This skill gives any AI agent the same working environment as Claude Code. It has two parts:
+This skill gives an agent a project layout and a few helper commands modelled on Claude Code. It is not a replacement for the host's own permissions or hooks. It has two parts:
 
 1. **Files**: `.agents/agents/` and `.agents/skills/` hold portable roles and skills; `.claude/` remains supported for rules, commands, settings and hooks.
 2. **Runtime**: `scripts/doc_manager.py`, a stdlib-only Python CLI (Windows, Linux, macOS, Python 3.8+) that any agent can call. It adds an advisory permission check and runs hooks when the agent calls it. It is not a sandbox.
@@ -14,7 +14,7 @@ Define the rules once in the repository and let every agent load them.
 
 ---
 
-## 1. Replicating the Claude Code harness in any CLI
+## 1. Claude Code features and their portable equivalents
 
 | Claude Code feature | Portable equivalent | Command |
 |---|---|---|
@@ -69,7 +69,7 @@ Put a short pointer in the root file or the tool's own instruction file, for exa
 
 ## 2. Operating rules
 
-**Precedence:** when `essential-skill` is in use, its task tiers decide planning and approval. S tasks skip R1 and R2; M and L tasks follow them. This replaces the fast track in Phase 1.
+**Task size:** S is one small, obvious, low-risk change and skips R1 and R2. Everything else (M and L) follows them; high-risk work (auth, data, migrations, public API, deployment, hardware) is always L. When `essential-skill` is installed, its definitions apply.
 
 These rules apply to every task in the project. They come from Essential_Skill and have been generalised so they don't depend on one vendor.
 
@@ -119,8 +119,6 @@ Planning is research first. Do not propose changes to a project you have not rea
 
 5. **Write the plan (R1)** as an artifact or document the user can read. Include a "Research" section that lists the sources visited, the findings, and the gaps. Then the proposed steps, the complexity, the model tiers, and measurable goals.
 
-   If the change is Low complexity, touches one file, and modifies fewer than 5 lines, use the **fast track**: keep the research short (sources read, one line of findings), present the plan, get approval, execute, and skip the review passes.
-
 6. **Review** the plan if a reviewer is available (see Section 4), then present the revised plan for approval (R2).
 
 Keep the research in scope. Read only the sections the project's stack needs. Stop once you have enough to make the gap list, and don't turn the plan into a survey of the whole wiki.
@@ -145,7 +143,7 @@ Run heavy coding work in a dedicated subagent when the agent supports one, so th
 
 ### Phase 4: Audit and remediation
 
-After execution, compare the result against the plan's goals, check the diff against the contained-edit rule (R5), and confirm the verification output from R6. If the audit fails, return to Phase 3 with the specific findings. Cap at one audit pass per phase unless the user asks for more. The fast track skips this phase.
+After execution, compare the result against the plan's goals, check the diff against the contained-edit rule (R5), and confirm the verification output from R6. If the audit fails, return to Phase 3 with the specific findings. Cap at one audit pass per phase unless the user asks for more.
 
 ### Phase 5: Git upload
 
@@ -218,10 +216,12 @@ Rules:
 - `Bash(prefix:*)` matches the command and anything starting with `prefix` followed by a space. `Bash(exact)` matches exactly.
 - Compound commands (`&&`, `||`, `;`, `|`, `&`, newlines, `$(...)`, backticks, `bash -c`) are split, and the strictest decision wins. `deny` beats `ask`, which beats `allow`.
 - A command containing a newline, a single `&`, `$(`, `${`, `$'`, a backtick or a redirect (`<`, `>`) is never auto-allowed, even inside quotes. Neither is one that names a `.env` file, or uses git's `--output` or `--ext-diff`.
-- Force pushes (`-f`, `--force`, `--force-with-lease`, `--mirror`, `+branch`) and file access to `.env` / `.env.*` in any folder (including `.env.example`) are always denied. Settings cannot turn this off.
+- Force pushes (`-f`, `--force`, `--force-with-lease`, `--mirror`, `+branch`), file access to `.env` / `.env.*` in any folder, and shell words that name or glob one (`cat .env`, `.e*`) are always denied. Settings cannot turn this off. Templates (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are allowed by these built-ins.
+- A Bash command with a glob or `--no-index` is never auto-allowed.
 - `Read(path)` and `Edit(path)` use glob patterns relative to the project root. Absolute paths, `..` and symlinks are resolved first. `deny` and `ask` patterns ignore case.
 - `Write` and `MultiEdit` are separate tool names: an `Edit(...)` rule does not cover them.
 - Anything not matched by a rule is `ask`.
+- Hooks time out after 60 seconds (set `"timeout"` per hook); a timeout blocks. Invalid settings exit 3.
 - A hook with exit code 2 blocks the action. A hook with any other non-zero exit code is reported as a warning.
 
 ### What the gate cannot catch
@@ -230,10 +230,11 @@ The gate is **advisory, not a sandbox**. It matches text, only when the agent ca
 
 - scripts, Makefile targets, package scripts or `python -c` that run `git push -f` or read `.env`
 - git aliases and config (`git -c alias.p="push -f" p`, `remote.<name>.push=+...`)
-- shell expansion that builds a command at run time (`$CMD`, `${IFS}`, `{a,b}`, globs such as `.e*`, encoded strings)
+- shell expansion that builds a command at run time (`$CMD`, `${IFS}`, `{a,b}`, variables, encoded strings)
+- commands that read many files without naming `.env` (`grep -r . .`, `tar`, `git stash -p`)
 - PowerShell or cmd.exe syntax
 - hard links, or a file changed between the check and the action
-- `.env` contents reached through `Bash` (`cat .env` asks by default; a broad allow rule may weaken this)
+- `.env` contents reached through `Bash` by any route that does not name the file
 
 It can also over-block: `echo git push -f` is denied. For real isolation use a sandbox or container, OS file permissions, and branch protection on the server.
 
