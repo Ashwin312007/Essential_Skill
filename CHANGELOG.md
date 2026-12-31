@@ -13,6 +13,8 @@
 - `find_skills.py` lists plugins and MCP servers only with `--all`.
 
 ### Security
+- `allow` rules no longer match `git -c`, `--exec-path`, `--config-env`, `-C`, `--git-dir`, `--work-tree` or environment-prefixed commands, which could run other programs.
+- Auto-allowed commands with paths outside the project now ask, as do edits under `.git/`.
 - Shell words that name or glob a `.env` file are denied; globbed or `--no-index` commands are never auto-allowed. `.env.example` is allowed.
 - Invalid settings exit 3 instead of crashing or passing validation. Hooks time out and block.
 

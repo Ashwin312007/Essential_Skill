@@ -363,7 +363,7 @@ def score_skill(skill, kws):
     name, desc = skill["name"].lower(), skill["description"].lower()
     score, hits = 0, []
     for kw in kws:
-        if re.search(r"\b" + re.escape(kw) + r"\b", name + " " + desc):
+        if re.search(r"(?<![\w+#.])" + re.escape(kw) + r"(?![\w+#])", name + " " + desc):
             score += 2
             hits.append(kw)
         elif len(kw) >= 4 and kw in name + " " + desc:  # avoid 'go'/'c' substring noise
@@ -465,10 +465,12 @@ def rule_matches(rule, tool, value, ignore_case=False):
     return fnmatch.fnmatch(value, arg)
 
 
-def decide(perms, tool, values):
+def decide(perms, tool, values, allow_values=None):
+    """deny and ask see every form of a value; allow only sees allow_values."""
     for bucket in ("deny", "ask", "allow"):
         strict = bucket != "allow"
-        if any(rule_matches(r, tool, v, strict) for r in perms.get(bucket, []) for v in values):
+        seen = values if strict or allow_values is None else allow_values
+        if any(rule_matches(r, tool, v, strict) for r in perms.get(bucket, []) for v in seen):
             return bucket
     return "ask"  # unknown actions require confirmation
 
@@ -481,6 +483,9 @@ SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 # Anything here can hide or redirect work, so it is never auto-allowed.
 UNSAFE_SHELL = re.compile(r"[\n\r`<>]|\$[('{]|(?<!&)&(?!&)")
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+# Global options that cannot run a program or point git somewhere else.
+GIT_SAFE_OPTIONS = {"--no-pager", "-P", "--no-optional-locks"}
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
 
 
 def closing_paren(text, start):
@@ -592,6 +597,30 @@ def git_invocations(words):
             yield words[j], words[j + 1:]
 
 
+def allow_form(words):
+    """The only text an allow rule may match: the command as written.
+
+    Environment prefixes, a path to git and global options such as -c can all
+    make git run another program, so they are not stripped here.
+    """
+    words = list(words)
+    if words and words[0] == "git":
+        while len(words) > 1 and words[1] in GIT_SAFE_OPTIONS:
+            del words[1]
+    return " ".join(words)
+
+
+def leaves_project(word):
+    """True if a word may name something outside the project, or is a variable."""
+    if "$" in word:
+        return True
+    for part in [word] + word.split("=")[1:]:
+        part = part.replace("\\", "/")
+        if part.startswith(("/", "~")) or re.match(r"[A-Za-z]:", part) or ".." in part.split("/"):
+            return True
+    return False
+
+
 def is_force_push(args):
     options_done = False
     for a in args:
@@ -621,7 +650,12 @@ def check_bash(perms, command):
         for sub, args in git_invocations(words):
             forms.append(" ".join(["git", sub] + args))
             force = force or (sub == "push" and is_force_push(args))
-        d = decide(perms, "Bash", forms)
+        bare = list(words)  # deny and ask rules also apply behind VAR=value
+        while bare and ENV_ASSIGNMENT.match(bare[0]):
+            del bare[0]
+        forms.append(" ".join(bare))
+        allowed_text = allow_form(words)
+        d = decide(perms, "Bash", forms, [allowed_text])
         printer = bool(words) and program_name(words[0]) in ("echo", "printf")
         if not printer and any(word_reaches_env(w) for w in words):
             d = "deny"
@@ -637,6 +671,10 @@ def check_bash(perms, command):
             elif "--no-index" in words or any(GLOB_CHARS.search(w) for w in words):
                 d = "ask"
                 reasons.append(f"{raw!r} can reach files outside what the rule names")
+            elif any(leaves_project(w) for w in words[1:]) \
+                    and f"Bash({allowed_text})" not in perms.get("allow", []):
+                d = "ask"
+                reasons.append(f"{raw!r} may reach outside the project")
         decisions.append(d)
         reasons.append(f"{raw!r} -> {d}")
     if decide(perms, "Bash", [command.strip()]) == "deny":
@@ -664,9 +702,9 @@ def check(ws, settings, tool, value):
                     "(" in r and rule_matches(r, tool, forms[0]) for r in perms.get("allow", [])):
                 d = "ask"
                 reasons.append(f"{forms[0]!r} is outside the project and no rule names it")
-            if d == "allow" and tool in EDIT_TOOLS and any("/.claude/" in "/" + f.lower() for f in forms):
+            if d == "allow" and tool in EDIT_TOOLS and any(part in "/" + f.lower() for f in forms for part in ("/.claude/", "/.git/")):
                 d = "ask"
-                reasons.append(f"{forms[0]!r} can change the permission rules or hooks")
+                reasons.append(f"{forms[0]!r} can change permission rules, hooks or git config")
             decisions.append(d)
             reasons.append(f"{forms[0]!r} -> {d}")
             if tool in EDIT_TOOLS:

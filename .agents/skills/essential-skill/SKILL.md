@@ -17,6 +17,8 @@ Size the task, do only as much process as it needs, and prove the result.
 
 High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
 
+A vague request ("make it faster", "clean up", "improve") is never S. Before editing, ask one focused question or state how you will measure the result.
+
 Say the tier in one line before anything else. Upgrade if you discover more scope; never downgrade after showing a plan.
 
 ## 2. Approval gate

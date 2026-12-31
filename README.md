@@ -137,6 +137,8 @@ You can delete `.agent-framework` afterwards.
 
 Initialize and validate:
 
+On Linux and macOS, use `python3` if `python` is not found.
+
 ```bash
 python .agents/skills/doc-manager/scripts/doc_manager.py init
 python .agents/skills/doc-manager/scripts/doc_manager.py validate
