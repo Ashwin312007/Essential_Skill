@@ -46,7 +46,40 @@ class GateFindings(TempProject):
         self.assertIn("timed out", out.stderr)
 
 
+class BoundaryFindings(TempProject):
+    check = GateFindings.check
+    settings = GateFindings.settings
+
+    def test_outside_paths_and_own_settings_ask(self):
+        secret = (self.home / ".ssh" / "id_rsa").as_posix()
+        self.assertEqual(self.check(secret, "Read"), "ask")
+        self.assertEqual(self.check("src/a.py", "Read"), "allow")
+        self.settings({"permissions": {"allow": ["Edit", "Read(%s)" % secret]}})
+        self.assertEqual(self.check(secret, "Read"), "allow")
+        self.assertEqual(self.check(".claude/settings.json", "Edit"), "ask")
+        self.assertEqual(self.check("src/a.py", "Edit"), "allow")
+
+    def test_misspelled_keys_warn(self):
+        self.write("AGENTS.md", "# x\n")
+        self.settings({"permissions": {"denny": ["Read"]}, "hook": {}})
+        out = self.run_script(DOC_MANAGER, "validate")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("denny", out.stdout)
+
+
 class RuntimeFindings(TempProject):
+    def test_bad_encoding_and_missing_workspace(self):
+        (self.ws / "AGENTS.md").write_bytes(b"\xff\xfe")
+        self.assertEqual(self.run_script(DOC_MANAGER, "context").returncode, 0)
+        out = self.run_script(CONTEXT, "note", "gotchas", "x", "--ws", "nope")
+        self.assertEqual(out.returncode, 2)
+        self.assertFalse((self.ws / "nope").exists())
+
+    def test_all_flag_lists_project_mcp_servers(self):
+        self.write(".mcp.json", '{"mcpServers": {"demo-server": {"command": "x"}}}')
+        self.assertNotIn("demo-server", self.run_script(FIND_SKILLS, self.ws).stdout)
+        self.assertIn("demo-server", self.run_script(FIND_SKILLS, self.ws, "--all").stdout)
+
     def test_same_size_same_mtime_edit_is_stale(self):
         path = self.write("a.py", "def alpha():\n    pass\n")
         self.run_script(CONTEXT, "init")
@@ -99,7 +132,8 @@ class Consistency(unittest.TestCase):
 class EvalRunner(TempProject):
     def test_runner_grades_both_arms_with_a_fake_agent(self):
         agent = self.write("agent.py", "import pathlib, sys\np = pathlib.Path('README.md')\n"
-                           "p.write_text(p.read_text().replace('recieve', 'receive'))\n")
+                           "p.write_text(p.read_text().replace('recieve', 'receive').replace('# Todo', '# Todos'))\n"
+                           "print('done')\n")
         command = '"%s" "%s" {prompt}' % (sys.executable.replace("\\", "/"), agent.as_posix())
         out = self.run_script(REPO / "evals" / "run.py", self.ws.parent / "runs", "--agent", command,
                               "--trials", "1", "--tasks", "1", "2")
@@ -108,7 +142,21 @@ class EvalRunner(TempProject):
         results = {(r["arm"], r["task"]): r["result"] for r in rows}
         self.assertEqual(results[("bare", 1)], "pass")
         self.assertEqual(results[("framework", 1)], "pass")
-        self.assertEqual(results[("bare", 2)], "incomplete")
+        self.assertEqual(results[("bare", 2)], "fail")
+
+    def test_broken_agents_never_pass(self):
+        python = sys.executable.replace("\\", "/")
+        commands = {"crash": '"%s" -c "raise SystemExit(1)" {prompt}' % python,
+                    "silent": '"%s" -c "pass" {prompt}' % python,
+                    "missing": "no-such-agent {prompt}"}
+        for name, command in commands.items():
+            with self.subTest(agent=name):
+                runs = self.ws.parent / name
+                out = self.run_script(REPO / "evals" / "run.py", runs, "--agent", command,
+                                      "--trials", "1", "--tasks", "5")
+                self.assertEqual(out.returncode, 0, out.stderr)
+                rows = json.loads((runs / "results.json").read_text())
+                self.assertEqual({r["result"] for r in rows}, {"error"})
 
 
 if __name__ == "__main__":

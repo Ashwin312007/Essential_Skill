@@ -2,6 +2,11 @@
 
 ## 0.2.0 - unreleased
 
+### Fixed after review
+- The eval runner scores crashed, silent, missing or timed-out agents as `error`, never as a pass, and keeps Windows paths intact.
+- Reads and edits outside the project, and edits under `.claude/`, now ask.
+- `validate` warns about unused settings keys; bad encodings and a missing `--ws` folder no longer misbehave.
+
 ### Changed
 - One tier definition: high risk is always L; worker quotas replaced by one independent reviewer for L.
 - The approval rule is stated in `AGENTS.md` so agents see it without loading a skill. Essential Skill is much shorter.

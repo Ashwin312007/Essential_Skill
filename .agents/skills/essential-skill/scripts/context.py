@@ -244,6 +244,8 @@ def main():
             s.add_argument("--full", action="store_true")
     a = ap.parse_args()
     ws = os.path.abspath(a.ws)
+    if not os.path.isdir(ws):
+        ap.error(f"not a directory: {ws}")
     if a.cmd == "init":
         cmd_init(ws)
     elif a.cmd == "show":

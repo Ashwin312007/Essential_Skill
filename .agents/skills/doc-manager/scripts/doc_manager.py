@@ -199,6 +199,18 @@ def settings_errors(user):
     return errors
 
 
+def unknown_settings_keys(ws):
+    """Keys this gate ignores, usually a typo. Claude Code has keys of its own, so only warn."""
+    try:
+        user = json.loads((ws / CLAUDE_DIR / "settings.json").read_text(encoding="utf-8-sig"))
+        found = [k for k in user if k not in set(DEFAULT_SETTINGS) | {"response_style"}]
+        perms = user.get("permissions", {})
+        found += [f"permissions.{k}" for k in perms if k not in ("allow", "ask", "deny")]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    return found
+
+
 def load_settings(ws):
     """Merge .claude/settings.json over defaults. Missing file means defaults."""
     merged = json.loads(json.dumps(DEFAULT_SETTINGS))
@@ -647,6 +659,14 @@ def check(ws, settings, tool, value):
             if any(is_env_file(f) for f in forms):
                 d = "deny"
                 reasons.append(f"{forms[0]!r} is a .env file")
+            outside = len(forms) == 1  # inside the project there is also a relative form
+            if d == "allow" and outside and not any(
+                    "(" in r and rule_matches(r, tool, forms[0]) for r in perms.get("allow", [])):
+                d = "ask"
+                reasons.append(f"{forms[0]!r} is outside the project and no rule names it")
+            if d == "allow" and tool in EDIT_TOOLS and any("/.claude/" in "/" + f.lower() for f in forms):
+                d = "ask"
+                reasons.append(f"{forms[0]!r} can change the permission rules or hooks")
             decisions.append(d)
             reasons.append(f"{forms[0]!r} -> {d}")
             if tool in EDIT_TOOLS:
@@ -695,7 +715,7 @@ def cmd_context(ws, _args):
     parts = []
     root = find_root(ws)
     if root:
-        parts.append(f"# Root instructions ({root.name})\n\n{root.read_text(encoding='utf-8')}")
+        parts.append(f"# Root instructions ({root.name})\n\n{root.read_text(encoding='utf-8', errors='replace')}")
     else:
         parts.append("# No root instruction file. Run: doc_manager.py init")
 
@@ -704,7 +724,7 @@ def cmd_context(ws, _args):
         if rules_dir.is_dir():
             rules.extend(sorted(rules_dir.glob("*.md")))
     for r in rules:
-        parts.append(f"## Rule: {r.name}\n\n{r.read_text(encoding='utf-8')}")
+        parts.append(f"## Rule: {r.name}\n\n{r.read_text(encoding='utf-8', errors='replace')}")
 
     role_groups = (
         ("Commands", (ws / AGENTS_DIR / "commands", ws / CLAUDE_DIR / "commands")),
@@ -860,19 +880,21 @@ def cmd_validate(ws, _args):
     if not root:
         problems.append("no AGENT.md, AGENTS.md, CLAUDE.md or GEMINI.md at workspace root")
     else:
-        n = len(root.read_text(encoding="utf-8").splitlines())
+        n = len(root.read_text(encoding="utf-8", errors="replace").splitlines())
         if n > ROOT_LINE_WARN:
             warnings.append(f"{root.name} is {n} lines; move detail into .claude/rules/")
     try:
         load_settings(ws)
     except SystemExit:
         problems.append(".claude/settings.json is invalid (details above)")
+    for key in unknown_settings_keys(ws):
+        warnings.append(f"settings key {key!r} is not used by this gate (check the spelling)")
     for base in (ws / AGENTS_DIR, ws / CLAUDE_DIR):
         for sub in ("rules", "commands", "agents"):
             d = base / sub
             if d.is_dir():
                 for f in d.glob("*.md"):
-                    if not f.read_text(encoding="utf-8").strip():
+                    if not f.read_text(encoding="utf-8", errors="replace").strip():
                         warnings.append(f"empty file: {f.relative_to(ws).as_posix()}")
 
     for skills_dir, owned in skill_search_paths(ws):
