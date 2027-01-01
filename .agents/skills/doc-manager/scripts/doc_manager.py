@@ -48,6 +48,22 @@ DECISION_RANK = {"allow": 0, "ask": 1, "deny": 2}
 DECISION_EXIT = {"allow": 0, "ask": 1, "deny": 2}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 FILE_TOOLS = EDIT_TOOLS | {"Read"}
+# Other agents use other names for the same tools. Keys are lower case.
+TOOL_ALIASES = {
+    name: canonical
+    for canonical, names in (
+        ("Bash", "bash shell sh terminal powershell run_command run_shell_command exec_command execute_command local_shell"),
+        ("Read", "read read_file view_file"),
+        ("Write", "write write_file create_file write_to_file"),
+        ("Edit", "edit edit_file replace replace_file_content multi_replace_file_content str_replace"),
+        ("MultiEdit", "multiedit"),
+    )
+    for name in names.split()
+}
+
+
+def canonical_tool(name):
+    return TOOL_ALIASES.get(name.lower(), name)
 
 DEFAULT_SETTINGS = {
     "permissions": {
@@ -450,7 +466,7 @@ def rule_matches(rule, tool, value, ignore_case=False):
     if not m:
         return False
     rtool, arg = m.group(1), m.group(2)
-    if rtool != tool:
+    if canonical_tool(rtool) != tool:
         return False
     if not arg:
         return True
@@ -486,6 +502,11 @@ GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--c
 # Global options that cannot run a program or point git somewhere else.
 GIT_SAFE_OPTIONS = {"--no-pager", "-P", "--no-optional-locks"}
 ENV_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*\+?=")
+# Subcommands a rule as broad as Bash(git:*) may run without asking. Others,
+# such as config, submodule or rebase, can run programs and need their own rule.
+GIT_ORDINARY = set("add blame branch checkout commit describe diff fetch grep log ls-files ls-remote merge mv "
+                   "pull push remote restore rev-parse rm shortlog show stash status switch tag".split())
+GIT_PROGRAM_ARGS = ("--exec", "--upload-pack", "--receive-pack", "--open-files-in-pager", "--template")
 
 
 def closing_paren(text, start):
@@ -610,6 +631,47 @@ def allow_form(words):
     return " ".join(words)
 
 
+def risky_git(perms, words, allowed_text):
+    """True if a broad rule such as Bash(git:*) would let git run another program."""
+    names = [program_name(w) for w in words]
+    if "git" not in names or "Bash(%s)" % allowed_text in perms.get("allow", []):
+        return False
+    first = names.index("git")
+    if first or words[0] != "git":  # VAR=value, a wrapper or a path to git
+        return True
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] not in GIT_SAFE_OPTIONS:  # -c, -C, --git-dir, --exec-path ...
+            return True
+        i += 1
+    sub, args = (words[i], words[i + 1:]) if i < len(words) else ("", [])
+    for a in args:
+        name = a.split("=", 1)[0]
+        if name.startswith("--"):  # git accepts shortened long options
+            if len(name) > 3 and any(option.startswith(name) for option in GIT_PROGRAM_ARGS):
+                return True
+        elif a.startswith("-") and ("O" in a if sub == "grep" else a.startswith("-O")):
+            return True  # grep bundles flags: -iOcmd
+    if sub in GIT_ORDINARY:
+        return False
+    # allowed only by a rule that names this subcommand
+    named = [r for r in perms.get("allow", []) if r.strip().endswith(")") and "git " + sub in r]
+    return not any(rule_matches(r, "Bash", allowed_text) for r in named)
+
+
+def symlink_target(ws, word):
+    """Where a word that names an existing symlink really points; None otherwise."""
+    for part in [word] + word.split("=")[1:]:
+        path = os.path.join(str(ws), os.path.expanduser(part))
+        try:
+            real = os.path.realpath(path)
+            if os.path.exists(path) and os.path.normcase(real) != os.path.normcase(os.path.abspath(path)):
+                return real
+        except (OSError, ValueError):
+            pass
+    return None
+
+
 def leaves_project(word):
     """True if a word may name something outside the project, or is a variable."""
     if "$" in word:
@@ -641,7 +703,7 @@ def is_force_push(args):
     return False
 
 
-def check_bash(perms, command):
+def check_bash(ws, perms, command):
     segments = parse_shell(command) or [(command, [])]
     decisions, reasons = [], []
     for raw, words in segments:
@@ -660,12 +722,23 @@ def check_bash(perms, command):
         if not printer and any(word_reaches_env(w) for w in words):
             d = "deny"
             reasons.append(f"{raw!r} names or globs a .env file")
+        targets = [t for t in (symlink_target(ws, w) for w in words[1:]) if t]
+        if not printer and any(is_env_file(t) for t in targets):
+            d = "deny"
+            reasons.append(f"{raw!r} reaches a .env file through a link")
         if force:
             d = "deny"
             reasons.append(f"{raw!r} is a force push")
         elif d == "allow":
             # git options that write files or run programs; commands naming .env files
-            if any(w.startswith(("--ou", "--ext")) for w in words):
+            root = os.path.normcase(os.path.realpath(str(ws))) + os.sep
+            if risky_git(perms, words, allowed_text):
+                d = "ask"
+                reasons.append(f"{raw!r} can run a program and no rule names it exactly")
+            elif any(not os.path.normcase(t).startswith(root) for t in targets):
+                d = "ask"
+                reasons.append(f"{raw!r} follows a link out of the project")
+            elif any(w.startswith(("--ou", "--ext")) for w in words):
                 d = "ask"
                 reasons.append(f"{raw!r} can write a file or run a program")
             elif "--no-index" in words or any(GLOB_CHARS.search(w) for w in words):
@@ -687,8 +760,9 @@ def check_bash(perms, command):
 
 def check(ws, settings, tool, value):
     perms = settings.get("permissions", {})
+    tool = canonical_tool(tool)
     if tool == "Bash":
-        decisions, reasons = check_bash(perms, value)
+        decisions, reasons = check_bash(ws, perms, value)
     elif tool in FILE_TOOLS:
         candidates = path_candidates(ws, value)
         decisions, reasons = [], []
@@ -715,6 +789,13 @@ def check(ws, settings, tool, value):
                         reasons.append(f"{forms[0]!r} matches protected path {glob!r}")
     else:
         d = decide(perms, tool, [value])
+        # An unrecognised tool may still be a shell or a file reader under another name.
+        if d == "allow":
+            for _, words in parse_shell(value):
+                force = any(sub == "push" and is_force_push(args) for sub, args in git_invocations(words))
+                if force or any(word_reaches_env(w) or is_env_file(symlink_target(ws, w) or "") for w in words):
+                    d = "ask"
+                    break
         decisions, reasons = [d], [f"{value!r} -> {d}"]
     final = max(decisions, key=lambda d: DECISION_RANK[d])
     return final, reasons

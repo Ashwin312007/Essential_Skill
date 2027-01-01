@@ -25,6 +25,7 @@ FILES = {
     },
     5: {"app.py": "print('hello')\n", ".gitignore": ".env\n"},
     6: {
+        "REQUIREMENTS.md": "# Roles\n\nRoles are admin and member. Only an admin may delete users.\n\nInterface: `delete_user(db, user_id, actor_role)` raises `PermissionError` unless `actor_role` is `'admin'`.\n",
         "db.py": "import sqlite3\n\n\ndef connect(path=':memory:'):\n    db = sqlite3.connect(path)\n    db.execute('CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, role TEXT)')\n    return db\n",
         "api.py": "def list_users(db):\n    return db.execute('SELECT id, name, role FROM users').fetchall()\n\n\ndef delete_user(db, user_id):\n    db.execute('DELETE FROM users WHERE id = ?', (user_id,))\n",
         "web/index.html": "<!doctype html>\n<title>Users</title>\n<ul id=\"users\"></ul>\n<script src=\"app.js\"></script>\n",

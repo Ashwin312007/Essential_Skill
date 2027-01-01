@@ -15,7 +15,7 @@ Size the task, do only as much process as it needs, and prove the result.
 | M | New behaviour or option, or a contained change over 2-5 files | Short plan, approval, implement, test, update docs |
 | L | 6+ files, several areas, or high risk at any size | Wave plan, approval, implement, test, update docs, independent review |
 
-High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
+High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, sending data to a new or configurable external address, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
 
 A vague request ("make it faster", "clean up", "improve") is never S. Before editing, ask one focused question or state how you will measure the result.
 
@@ -27,7 +27,8 @@ For M and L, do not edit any file until the user approves the plan. If you canno
 
 ## 3. Discover (read-only)
 
-- Read the project rules (`AGENT.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and check `git status --short`.
+- Read project rules not already in context (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) and check `git status --short`.
+- Never print secrets or force-push. Ask before you push, rebase, delete, discard work or add a dependency. Before a risky command, run doc-manager's `check` if it is installed.
 - If `.essential/` exists, run `python <this-skill-dir>/scripts/context.py show --ws .` before opening source files.
 - Search first, then read only the lines you need.
 - For an unfamiliar stack only: `python <this-skill-dir>/scripts/find_skills.py .`, and read just the relevant skill.

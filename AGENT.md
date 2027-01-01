@@ -25,7 +25,7 @@ AGENT.md is canonical. AGENTS.md exists for tools that look specifically for tha
 | M | New behaviour or option, or a contained change over 2-5 files | Short plan, approval, implement, test, update docs |
 | L | 6+ files, several areas, or high risk at any size | Wave plan, approval, implement, test, update docs, independent review |
 
-High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
+High risk means authentication or authorization, secrets, payments, personal data, data migration or deletion, public API breaks, deployment, sending data to a new or configurable external address, or physical hardware. High risk is always L. Otherwise, when unsure, pick the lower tier and say why.
 
 A vague request ("make it faster", "clean up", "improve") is never S. Before editing, ask one focused question or state how you will measure the result.
 

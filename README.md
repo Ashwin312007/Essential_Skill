@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Ashwin312007/Essential_Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashwin312007/Essential_Skill/actions/workflows/ci.yml)
 
-Essential Skill gives AI coding agents a shared way of working that lives in your repository: planning scaled to the size and risk of a task, reusable subagent roles and skills, project memory that survives between sessions, an advisory permission check, and safe Git habits. It is plain Markdown plus standard-library Python 3.8+, so it is not tied to one agent or vendor.
+Essential Skill gives AI coding agents a shared way of working that lives in your repository: planning scaled to the size and risk of a task, reusable subagent roles and skills, project memory that survives between sessions, an advisory permission check (a reminder, not a security control), and safe Git habits. It is plain Markdown plus standard-library Python 3.8+, so it is not tied to one agent or vendor.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ python .agents/skills/doc-manager/scripts/doc_manager.py check --tool Bash --inp
 python -m unittest discover -s tests
 ```
 
-The fourth command prints `deny` and exits with code 2, which is expected. To use the framework in your own project, see [Installation](#installation).
+The `doc_manager.py check` line prints `deny` and exits with code 2, which is expected. On Linux and macOS, use `python3` if `python` is not found. To use the framework in your own project, see [Installation](#installation).
 
 ## Demo
 
@@ -216,6 +216,14 @@ Hooks in `.claude/settings.json` run as shell commands with your permissions. A 
 10. Stage explicit paths and prepare a Conventional Commit. Ask before every push.
 
 ## Compatibility and limitations
+
+The gate treats common tool names (`Bash`, `shell`, `run_command`; `Read`, `read_file`; `Write`, `write_file`; `Edit`, `edit_file`) alike. Agents differ in what they load on their own:
+
+| Agent | Root rules | `.agents/skills/` |
+|---|---|---|
+| Antigravity CLI 1.6.7 (tested) | loads `AGENTS.md`, not `AGENT.md` | loads it |
+| OpenCode (per its docs) | loads `AGENTS.md` | loads it |
+| Claude Code (per its docs) | `CLAUDE.md`, or `AGENTS.md` when there is none | not loaded: copy the skills to `.claude/skills/` |
 
 - `.agents/agents/` stores portable Markdown roles. Coding tools do not necessarily auto-discover this path; configure the tool or pass role instructions explicitly.
 - `.agents/skills/` is recognized by this repository's Doc Manager. Other agents may require another installation path.
