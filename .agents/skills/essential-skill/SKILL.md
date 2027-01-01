@@ -31,7 +31,7 @@ For M and L, do not edit any file until the user approves the plan. If you canno
 - Never print secrets or force-push. Ask before you push, rebase, delete, discard work or add a dependency. Before a risky command, run doc-manager's `check` if it is installed.
 - If `.essential/` exists, run `python <this-skill-dir>/scripts/context.py show --ws .` before opening source files.
 - Search first, then read only the lines you need.
-- For an unfamiliar stack only: `python <this-skill-dir>/scripts/find_skills.py .`, and read just the relevant skill.
+- For an unfamiliar stack only: `python <this-skill-dir>/scripts/find_skills.py .`, and read just the relevant skill. It lists token-saving skills first: load one of those before other matches if it fits the task and does not drop checks, approval or safety rules.
 
 ## 4. Plan (M and L)
 

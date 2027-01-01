@@ -2,6 +2,9 @@
 
 ## 0.2.0 - unreleased
 
+### Added
+- `find_skills.py` lists skills that say they reduce token usage first.
+
 ### Fixed after benchmarking
 - The gate now applies its `.env` and force-push rules under other agents' tool names, and follows symlinks in shell commands.
 - A broad rule such as `Bash(git:*)` no longer auto-allows git commands that can run another program.

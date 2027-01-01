@@ -127,6 +127,21 @@ def detect_project_keywords(workspace_dir):
     return keywords
 
 
+# A skill that says it lowers token use. Plain "token" is not enough: auth
+# tokens and design tokens are something else.
+TOKEN_SAVING = re.compile(
+    r"\b(?:sav|reduc|cut|lower|minimi[sz]|compress|shrink)\w*\s+(?:\w+\s+){0,3}?"
+    r"(?:llm\s+|context\s+)?tokens?[\s-]+(?:usage|use|costs?|consumption|spend|count)\b"
+    r"|\b(?:sav(?:e|es|ing)|us(?:e|es|ing)\s+(?:(?:far|much|significantly)\s+)?(?:fewer|less))\s+(?:\w+\s+){0,2}?tokens\b"
+    r"|\btoken[\s-](?:efficient|efficiency|saving|savings|optimi[sz]\w+)"
+    r"|\bcompress\w*\s+(?:the\s+)?context\b|\bcontext\s+compression\b",
+    re.IGNORECASE)
+
+
+def saves_tokens(name, desc):
+    return bool(TOKEN_SAVING.search("%s. %s" % (name or "", desc or "")))
+
+
 def score_text(name, desc, project_keywords):
     score = 0
     matched = []
@@ -274,12 +289,14 @@ def find_matching_skills(skill_roots, project_keywords):
 
             score, matching_keywords = score_text(skill_info['name'], skill_info['description'], project_keywords)
 
-            if score > 0:
+            skill_info['saves_tokens'] = saves_tokens(skill_info['name'], skill_info['description'])
+            if score > 0 or skill_info['saves_tokens']:
                 skill_info['score'] = score
                 skill_info['matched_by'] = list(set(matching_keywords))
                 matched_skills.append(skill_info)
 
-    matched_skills.sort(key=lambda x: (-x['score'], x['name']))
+    # token-saving skills first, then by how well they match the project
+    matched_skills.sort(key=lambda x: (not x['saves_tokens'], -x['score'], x['name']))
     return matched_skills
 
 
@@ -463,7 +480,10 @@ def main():
     else:
         print(f"\nFound {len(matches)} matching skills (top 15):")
         for idx, m in enumerate(matches[:15], 1):
-            print(f"{idx}. {m['name']} (matched: {', '.join(m['matched_by'])})")
+            tags = ["saves tokens"] if m['saves_tokens'] else []
+            if m['matched_by']:
+                tags.append(f"matched: {', '.join(sorted(m['matched_by']))}")
+            print(f"{idx}. {m['name']} ({'; '.join(tags)})")
             print(f"   Description: {m['description']}")
             print(f"   Path: file:///{m['path'].replace(os.sep, '/')}")
 
