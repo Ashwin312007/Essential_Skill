@@ -36,6 +36,20 @@ class FindSkillsTest(TempProject):
         self.write("src/main.c")
         self.assertIn("technologies: c\n", self.find())
 
+    def test_token_saving_skills_come_first(self):
+        self.write("main.py")
+        self.skill("py-helper", "name: py-helper\ndescription: Helps with Python projects.")
+        self.skill("terse", "name: terse\ndescription: Terse replies. Cuts LLM token usage.")
+        self.skill("graph", "name: graph\ndescription: A code map so agents use far fewer tokens.")
+        self.skill("auth", "name: auth\ndescription: Reduces refresh token lifetime.")
+        self.skill("theme", "name: theme\ndescription: Design tokens and colour usage.")
+        output = self.find()
+        self.assertIn("terse (saves tokens)", output)
+        self.assertLess(output.index("graph (saves tokens)"), output.index("py-helper"))
+        self.assertLess(output.index("terse (saves tokens)"), output.index("py-helper"))
+        self.assertNotIn("auth (", output)
+        self.assertNotIn("theme (", output)
+
     def test_no_name_is_boosted(self):
         self.skill("debugger", "name: debugger\ndescription: Debugging.")
         self.assertNotIn("debugger (matched", self.find())
