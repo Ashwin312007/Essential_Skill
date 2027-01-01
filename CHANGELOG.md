@@ -2,6 +2,13 @@
 
 ## 0.2.0 - unreleased
 
+### Fixed after benchmarking
+- The gate now applies its `.env` and force-push rules under other agents' tool names, and follows symlinks in shell commands.
+- A broad rule such as `Bash(git:*)` no longer auto-allows git commands that can run another program.
+- The eval runner tests that each requested feature works and reads Antigravity, Claude Code and Codex token output.
+- `AGENTS.md` carries the safety rules and says when to run the check; sending data to a configurable address is high risk.
+- Doc Manager no longer tells agents to rebase without asking.
+
 ### Fixed after review
 - The eval runner scores crashed, silent, missing or timed-out agents as `error`, never as a pass, and keeps Windows paths intact.
 - Reads and edits outside the project, and edits under `.claude/`, now ask.

@@ -152,7 +152,7 @@ After execution, compare the result against the plan's goals, check the diff aga
 3. Stage explicit paths with `git add <file> ...`. Never use `git add .` or `git add -A`.
 4. Commit with a Conventional Commit message: `type(scope): short description`, where type is `feat`, `fix`, `docs`, `refactor`, `test`, or `chore`.
 5. Before the first push of a new branch, confirm the branch name and remote with the user. Run `git remote -v` to show the remote.
-6. Push with `git push -u origin <branch>`. If the branch is behind, run `git pull --rebase origin <branch>`. If the rebase conflicts, run `git rebase --abort` and ask the user how to proceed.
+6. Push with `git push -u origin <branch>`. If the push is rejected because the branch is behind, stop and ask before pulling or rebasing. If an approved rebase conflicts, run `git rebase --abort` and ask how to proceed.
 7. Run `check` on every git push before running it. Pushes ask by default, and force pushes should be denied.
 
 ---
@@ -229,7 +229,7 @@ An `allow` rule matches the command as written: `VAR=value git diff`, `git -c ..
 
 ### What the gate cannot catch
 
-The gate is **advisory, not a sandbox**. It matches text, only when the agent calls it. It does not catch, for example:
+The gate is a reminder, **not a security control**: advisory, not a sandbox. It matches text, only when the agent calls it. It does not catch, for example:
 
 - scripts, Makefile targets, package scripts or `python -c` that run `git push -f` or read `.env`
 - settings already in the repository's git config, such as `diff.external`
@@ -237,6 +237,8 @@ The gate is **advisory, not a sandbox**. It matches text, only when the agent ca
 - shell expansion that builds a command at run time (`$CMD`, `${IFS}`, `{a,b}`, variables, encoded strings)
 - commands that read many files without naming `.env` (`grep -r . .`, `tar`, `git stash -p`)
 - PowerShell or cmd.exe syntax
+- tools under names the gate does not know: built-in denials then only stop an `allow`
+- links reached after `cd` inside the command
 - hard links, or a file changed between the check and the action
 - `.env` contents reached through `Bash` by any route that does not name the file
 
